@@ -90,6 +90,12 @@ history is in [CHANGELOG.md](CHANGELOG.md).
   zooms (toward the cursor), Ctrl + wheel pans sideways and Shift + wheel up or down. On a
   touchpad two fingers orbit, Shift + two fingers pan, Ctrl + two fingers or a pinch zoom. The
   left button only selects.
+- Life size (the ruler button beside the toolbar): the model at its real size on the screen. The
+  first time, measure a disc on the screen with calipers (mm or inches) to calibrate it; then
+  say what one unit of the model is (mm, cm, m, in or ft; mm at first). Both are remembered, and
+  the calibration holds when the page is zoomed. The view goes orthographic at that scale and
+  stays there while it's turned and moved, or turned to another view; zooming, F or perspective
+  leaves it.
 - Blender's view keys: numpad 1 / 3 / 7 (Ctrl for the other side), 5, 9, and 2 / 4 / 6 / 8 orbiting
   30° per press (8 and 2 stopping at the top and bottom views); F (or Home, numpad .) fits the
   model; C (View > Center) centers it, keeping the zoom. The side view (3) has the nose on the

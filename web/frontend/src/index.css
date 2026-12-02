@@ -464,6 +464,49 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   background: rgba(38, 38, 38, 0.85); border: 1px solid var(--line-strong); border-radius: 4px;
 }
 .keys-help > button:hover, .keys-help > button.on { background: var(--bg-4); color: var(--fg-0); }
+
+/* Life size (viewport/LifeSize.tsx): the button beside the toolbar, its dialog, and the badge on
+   a pane at life size */
+.life-size { display: flex; animation: fade-in 180ms ease-out; }
+.life-size > button {
+  width: 32px; height: 30px; padding: 0; display: grid; place-items: center; color: var(--fg-1);
+  background: rgba(38, 38, 38, 0.85); border: 1px solid var(--line-strong); border-radius: 4px;
+}
+.life-size > button:hover:not(:disabled) { background: var(--bg-4); color: var(--fg-0); }
+.life-size > button.on, .life-size > button.on:hover:not(:disabled) { background: #3d5f86; border-color: #6a8fb8; color: #fff; }
+.modal.life-size-dialog { width: min(580px, 94vw); max-height: 94vh; overflow: auto; }
+.life-size-body { padding: 12px 14px 14px; display: grid; gap: 16px; }
+.life-size-body section { display: grid; gap: 8px; }
+.life-size-body h4 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2); }
+.life-size-body p { margin: 0; line-height: 1.45; color: var(--fg-1); }
+.life-size-cal { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+/* The disc to measure: a plain light fill, its edges sharp against the dark, and a faint cross
+   through its middle to set the jaws on. */
+.life-size-disc {
+  flex: none; box-sizing: border-box; border-radius: 50%; background: #dcdcdc;
+  background-image: linear-gradient(#8a8a8a, #8a8a8a), linear-gradient(#8a8a8a, #8a8a8a);
+  background-size: 100% 1px, 1px 100%; background-position: center; background-repeat: no-repeat;
+}
+.life-size-fields { flex: 1; min-width: 200px; display: grid; gap: 10px; }
+.life-size-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--fg-1); }
+.life-size-row input { width: 90px; }
+.life-size-note { font-size: 12px; color: var(--fg-2); }
+.life-size-body p.life-size-note.warn { color: #d4b062; }
+.life-size-dialog button.link {
+  justify-self: start; padding: 0; background: none; border: none; color: #8fb3dc; font-size: 12px; cursor: pointer;
+}
+.life-size-dialog button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+.life-size-dialog .modal-foot .primary { background: #3d5f86; border-color: #4d72a0; color: #fff; }
+.life-size-dialog .modal-foot .primary:hover:not(:disabled) { background: #4d72a0; }
+.life-size-dialog .modal-foot .primary:disabled { background: var(--bg-3); border-color: var(--line-strong); color: var(--fg-3); }
+/* At the bottom middle of the pane, clear of the toolbar, the full-screen button, the file name
+   and the axes gizmo in every layout */
+.life-size-badge {
+  position: absolute; left: 0; right: 0; bottom: 12px; width: max-content; margin: 0 auto; z-index: 2; pointer-events: none;
+  padding: 2px 9px; border-radius: 10px; font-size: 11px; white-space: nowrap;
+  color: #cfe0f3; background: rgba(31, 44, 59, 0.92); border: 1px solid rgba(106, 143, 184, 0.6);
+  animation: drop-in 150ms ease-out;
+}
 .keys-popup {
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 20;
   width: 400px; max-width: calc(100vw - 32px); max-height: min(70vh, 640px); overflow: auto;
