@@ -12,6 +12,7 @@ import { useMirror } from '../mirror/store'
 import type { GlDrawObj } from '../mirror/types'
 import { Navigation, useViewKeys, ViewTools } from './camera'
 import { KeysHelp } from './KeysHelp'
+import { LifeSizeBadge, LifeSizeButton, useLifeScale } from './LifeSize'
 import { previewMatrix, revsOf, TransformAxisLine, TransformDriver, TransformHud, usePreview, useTransform, type Preview } from './transform'
 
 /** Opacity of the selected geom's bounding box (red) and of the active wing section's box (green). */
@@ -494,6 +495,8 @@ function Scene({
   active,
   onRotate,
   onAxisView,
+  lifeScale,
+  onLifeSizeLost,
 }: {
   ortho: boolean
   /** The pane the keys and G / R act in */
@@ -504,6 +507,9 @@ function Scene({
   modelBox: BBox | null
   onRotate: () => void
   onAxisView: (view: ViewName) => void
+  /** Life size: CSS pixels per model unit the pane is held at (null: off) */
+  lifeScale: number | null
+  onLifeSizeLost: () => void
 }) {
   const geoms = useStore((s) => s.tree?.geoms ?? NO_GEOMS)
   const shown = geoms.filter((g) => g.shown)
@@ -519,6 +525,8 @@ function Scene({
         request={request}
         onRotate={onRotate}
         onAxisView={onAxisView}
+        lifeScale={lifeScale}
+        onLifeSizeLost={onLifeSizeLost}
         getBounds={api.bbox}
         bounds={modelBox}
         onBounds={setBounds}
@@ -546,6 +554,10 @@ interface Pane {
   /** Orthographic only because an axis view switched it (it was perspective): turning away
    *  from the axis goes back to perspective, as Blender's auto perspective does. */
   autoOrtho: boolean
+  /** Held at life size (LifeSize.tsx), until zoomed, fitted or switched to perspective. */
+  lifeSize?: boolean
+  /** It was perspective before life size: turning life size off goes back to perspective. */
+  lifeWasPersp?: boolean
 }
 
 /** Views along an axis: they switch the pane to orthographic. */
@@ -556,6 +568,8 @@ const OFF_AXIS_VIEWS: ViewName[] = ['leftiso', 'rightiso', 'orbit-left', 'orbit-
 /** A pane given a view: its request, and Blender's auto perspective. */
 function withView(p: Pane, name: ViewName): Pane {
   const next: Pane = { ...p, request: { name, n: p.request.n + 1 }, view: isNamedView(name) ? name : p.view }
+  // Fitting zooms: no longer life size (other views keep it, only turning and centering).
+  if (name === 'fit') next.lifeSize = false
   if (AXIS_VIEWS.includes(name)) {
     if (!p.ortho) Object.assign(next, { ortho: true, autoOrtho: true })
   } else if (OFF_AXIS_VIEWS.includes(name) && p.autoOrtho) {
@@ -648,10 +662,25 @@ export function Viewport() {
   const toggleOrtho = useCallback(() => {
     // Chosen by hand: no longer automatic.
     const ortho = !(panes[active] ?? panes[0]).ortho
-    setPanes((prev) => prev.map((p, i) => (i === active ? { ...p, ortho, autoOrtho: false } : p)))
+    // Perspective has no one scale: no longer life size.
+    setPanes((prev) => prev.map((p, i) => (i === active ? { ...p, ortho, autoOrtho: false, lifeSize: false } : p)))
     // Remembered for the single view (the store keeps the last projection chosen by hand).
     if (layout === 'one' && ortho !== useStore.getState().ortho) storeToggleOrtho()
   }, [panes, active, layout, storeToggleOrtho])
+
+  // Life size, for the active pane: orthographic (it was perspective: back to it when turned off).
+  const lifeScale = useLifeScale()
+  const setLifeSize = useCallback(
+    (on: boolean) =>
+      setPanes((prev) =>
+        prev.map((p, i) => {
+          if (i !== active) return p
+          if (on) return { ...p, lifeSize: true, lifeWasPersp: !p.ortho, ortho: true, autoOrtho: false }
+          return { ...p, lifeSize: false, ortho: p.lifeWasPersp ? false : p.ortho, lifeWasPersp: false }
+        }),
+      ),
+    [active],
+  )
 
   // Changing the layout: the panes fade out, the layout changes while they're hidden, the new
   // panes get a moment to frame the model, and they fade back in. The view takes no input
@@ -684,7 +713,7 @@ export function Viewport() {
   const current = panes[active] ?? panes[0]
   return (
     <div className="viewport">
-      {/* The view toolbar, and the keyboard shortcuts button floating beside it. */}
+      {/* The view toolbar, and the life size and keyboard shortcuts buttons floating beside it. */}
       <div className="view-tools-row">
         <ViewTools
           onView={requestView}
@@ -695,6 +724,7 @@ export function Viewport() {
           layout={layout}
           onLayout={changeLayout}
         />
+        <LifeSizeButton on={!!(current?.lifeSize && lifeScale)} onTurnOn={() => setLifeSize(true)} onTurnOff={() => setLifeSize(false)} />
         <KeysHelp />
       </div>
       <TransformHud />
@@ -731,8 +761,12 @@ export function Viewport() {
                 }
                 // The orientation gizmo's balls: that axis view in this pane, as the keys give it.
                 onAxisView={(view) => setPanes((prev) => prev.map((p, k) => (k === i ? withView(p, view) : p)))}
+                lifeScale={pane.lifeSize ? lifeScale : null}
+                // Zoomed away from life size: it stays orthographic, at that zoom.
+                onLifeSizeLost={() => setPanes((prev) => prev.map((p, k) => (k === i ? { ...p, lifeSize: false, lifeWasPersp: false } : p)))}
               />
             </Canvas>
+            {pane.lifeSize && lifeScale && <LifeSizeBadge />}
           </div>
         ))}
       </div>

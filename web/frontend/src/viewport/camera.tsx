@@ -101,9 +101,14 @@ interface RigProps {
   /** The projection asked for: a view request waits for a camera of that kind, so a request
    *  that comes with a switch lands on the new camera, not the one being replaced. */
   ortho?: boolean
+  /** Life size (LifeSize.tsx): the orthographic view is held at this many CSS pixels per model
+   *  unit. Views keep it (they only turn and center), as do resizes; null: zoom freely. */
+  lifeScale?: number | null
+  /** Called when the view was zoomed away from lifeScale (the wheel, a pinch...). */
+  onLifeSizeLost?: () => void
 }
 
-function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 3, ortho }: RigProps) {
+function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 3, ortho, lifeScale, onLifeSizeLost }: RigProps) {
   const { camera, controls, size } = useThree()
   const light = useRef<THREE.DirectionalLight>(null)
   // Bounding sphere of the model; drives clip planes and zoom limits.
@@ -160,8 +165,10 @@ function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 
     from: { dir: THREE.Vector3; target: THREE.Vector3; height: number }
     to: { dir: THREE.Vector3; target: THREE.Vector3; height: number }
     start: number
+    /** Zooming to life size: grabbing the view lands it there at once instead of stopping. */
+    life?: boolean
   } | null>(null)
-  const go = (dir: THREE.Vector3, target: THREE.Vector3, height: number) => {
+  const go = (dir: THREE.Vector3, target: THREE.Vector3, height: number, life = false) => {
     if (!framed.current.has(camera) || !ctl) {
       anim.current = null
       place(dir, target, height)
@@ -173,8 +180,17 @@ function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 
       from: { dir: d0, target: t0, height: visibleHeight(camera, t0) },
       to: { dir: dir.clone().normalize(), target: target.clone(), height },
       start: performance.now(),
+      life,
     }
   }
+  /** The height shown at life size (null: not at life size). */
+  const lifeHeight = () => (lifeScale && size.height > 0 ? size.height / lifeScale : null)
+  // Life size as applied: to which camera at what scale (null: not yet, so the next frame zooms
+  // there), and whether the view has since been zoomed away (onLifeSizeLost called).
+  const life = useRef<{ camera: THREE.Camera; scale: number } | null>(null)
+  const lifeLost = useRef(false)
+  // The move to life size was cut short by grabbing the view: go there without a move.
+  const lifeSnap = useRef(false)
   /** The model's box, read for a view: its sphere drives the clip planes and zoom limits. */
   const takeBounds = (bb: Box | null) => {
     empty.current = !bb
@@ -184,17 +200,21 @@ function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 
     return b
   }
   /** Looking along `dir`, fit the model's bounding sphere in the shorter side of the view, a
-   *  little tighter (FIT_SCALE). */
+   *  little tighter (FIT_SCALE); at life size, only center it. */
   const fitTo = (dir: THREE.Vector3) => {
     const { center, radius } = sphere.current
     fittedRadius.current = radius
     const aspect = size.width / Math.max(size.height, 1)
-    go(dir, center.clone(), 2 * radius * FIT_SCALE * Math.max(1, 1 / aspect))
+    go(dir, center.clone(), lifeHeight() ?? 2 * radius * FIT_SCALE * Math.max(1, 1 / aspect))
   }
   useEffect(() => {
     const c = controls as unknown as THREE.EventDispatcher<{ start: object }> | null
     if (!c) return
-    const stop = () => (anim.current = null)
+    const stop = () => {
+      // Grabbed on the way to life size: the next frame puts it there at once (see useFrame).
+      if (anim.current?.life) lifeSnap.current = true
+      anim.current = null
+    }
     c.addEventListener('start', stop)
     return () => c.removeEventListener('start', stop)
   }, [controls])
@@ -218,12 +238,12 @@ function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 
 
   // The view resized (a split, the side panels, the window): an orthographic camera keeps
   // showing the same height of the model, as a perspective one does by itself (its frustum is
-  // in pixels, so its zoom scales with the view's height).
+  // in pixels, so its zoom scales with the view's height). At life size it keeps its scale.
   const lastHeight = useRef(size.height)
   useEffect(() => {
     const before = lastHeight.current
     lastHeight.current = size.height
-    if (!isOrtho || before <= 0 || size.height <= 0 || before === size.height) return
+    if (!isOrtho || lifeScale || before <= 0 || size.height <= 0 || before === size.height) return
     const o = camera as THREE.OrthographicCamera
     o.zoom *= size.height / before
     o.updateProjectionMatrix()
@@ -304,8 +324,38 @@ function CameraRig({ request, getBounds, bounds, onBounds, onFrame, clipScale = 
   }, [bounds])
 
   useFrame(() => {
+    // Life size: zoom there (keeping the view's direction and center) once the camera is an
+    // orthographic one in place, and again when the scale changes (the page zoomed, another
+    // unit); a zoom from anywhere else (the wheel, a pinch...) leaves it.
+    if (!lifeScale) {
+      life.current = null
+      lifeLost.current = false
+      lifeSnap.current = false
+    } else if (isOrtho && ctl && bound && !pendingPose.current && framed.current.has(camera) && size.height > 0 && !lifeLost.current) {
+      const h = size.height / lifeScale
+      const l = life.current
+      if (!l || l.camera !== camera || l.scale !== lifeScale || lifeSnap.current) {
+        life.current = { camera, scale: lifeScale }
+        const dir = camera.position.clone().sub(ctl.target).normalize()
+        if (lifeSnap.current) {
+          lifeSnap.current = false
+          place(dir, ctl.target.clone(), h)
+        } else if (anim.current) {
+          anim.current.to.height = h
+          anim.current.life = true
+        } else {
+          go(dir, ctl.target.clone(), h, true)
+        }
+      } else if (!anim.current && Math.abs((camera as THREE.OrthographicCamera).zoom / lifeScale - 1) > 1e-6) {
+        lifeLost.current = true
+        onLifeSizeLost?.()
+      }
+    }
+
     const a = anim.current
     if (a) {
+      // At life size every move ends there, at the view's height now (it may have resized).
+      if (lifeScale && isOrtho && size.height > 0 && !lifeLost.current) a.to.height = size.height / lifeScale
       const t = Math.min(1, (performance.now() - a.start) / VIEW_MOVE_MS)
       const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 // ease in-out (cubic)
       const dir = blendDirection(a.from.dir, a.to.dir, e)

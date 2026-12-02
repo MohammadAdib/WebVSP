@@ -86,9 +86,10 @@ the work lives in a handful of files.
 | `src/api/types.ts` | Model tree, events, bbox. |
 | `src/mirror/` | The GUI mirror client: `types.ts` (message shapes), `store.ts` (windows, widgets, overlay, dialogs), `Window.tsx` (floating windows, menus, keyboard shortcuts, z-order), `Dock.tsx` (side panels), `Widgets.tsx` (one component per FLTK widget kind), `Custom.tsx` (GL sub-views and images), `Dialogs.tsx` (choice/alert/message prompts), `DeleteConfirm.tsx` (X / Delete's "are you sure"), `blenderKeys.ts` (Blender's keys), `fltk.ts` (FLTK constants, symbol labels, shortcuts). |
 | `src/viewport/Viewport.tsx` | Main 3D view: `GeomMesh` (surfaces, wireframe, outline), `Overlay` (mirrored draw objects), `BlankMarkers`, `MoveGizmo`, click selection. Tunables at the top (`BBOX_ALPHA`, `SECTION_BOX_ALPHA`, `OUTLINE_COLOR/WIDTH`, `MOVE_SNAP`, `GIZMO_AXIS_RADIUS`). |
-| `src/viewport/camera.tsx` | Camera shared with the results viewer: perspective/ortho with pose carry-over, orbit/pan/zoom-to-cursor (or Blender's mouse and touchpad bindings, `useBlenderMouse`), fit, view keys (Blender numpad), view toolbar. |
+| `src/viewport/camera.tsx` | Camera shared with the results viewer: perspective/ortho with pose carry-over, orbit/pan/zoom-to-cursor (or Blender's mouse and touchpad bindings, `useBlenderMouse`), fit, holding a life-size zoom (`lifeScale`), view keys (Blender numpad), view toolbar. |
 | `src/viewport/transform.tsx` | Blender's G / R / S: the run's state, mouse driver, axis line, status bar, and the preview (`usePreview`) shared with the move gizmo. |
 | `src/viewport/KeysHelp.tsx` | The keyboard button beside the view toolbar and its list of the 3D view's keys. |
+| `src/viewport/LifeSize.tsx` | Life size: the ruler button beside the view toolbar, its dialog (calibrating the screen with calipers, the model's unit), the badge on a pane at life size, and `useLifeSize` (the calibration, units and `devicePixelRatio`, remembered). |
 | `src/viewer/` | VSPAERO results viewer: `adb.ts` (binary `.adb` reader, `.adb.cases`, `.polar`), `store.ts`, `ResultsViewer.tsx` (floating window, colour legend, case/coefficients panel), `ResultsSaveToast.tsx` (saving a run's results next to the model). |
 | `src/WasmToolbar.tsx` | "Loading OpenVSP in your browser…" until the engine is ready. |
 
@@ -339,6 +340,19 @@ section then has one entry per surface written.
   `fromTouchpad` (once per gesture, `WHEEL_GESTURE_MS`): two fingers orbit, Shift pans, Ctrl /
   Cmd or a pinch zoom (Safari's pinch: gesture events). It sends the controls' `start` / `end`,
   so a move to a view stops and auto perspective (`RotateWatch`) still sees a turn.
+- **Life size** (`viewport/LifeSize.tsx`, the ruler button): the active pane drawn at the model's
+  real size on the screen. The dialog calibrates the screen once: a disc `discSize()` CSS pixels
+  across (300, or 200 in a small window; multiples of 4, so whole device pixels at the usual
+  scales), measured with calipers in mm or inches. It's kept as device pixels per mm
+  (`webvsp-screen-px-per-mm`), so it holds when the page is zoomed: `useLifeScale` divides by
+  the current `devicePixelRatio` (followed through a resolution media query and `resize`) and
+  multiplies by the model's unit (OpenVSP models have none; asked each time, mm at first,
+  remembered). The pane's `lifeSize` makes it orthographic (`lifeWasPersp`: back to perspective
+  when turned off) and passes `lifeScale` (CSS px per model unit) to `CameraRig`, which zooms
+  there (an orthographic frustum is in CSS pixels, so `zoom` is pixels per unit) and holds it:
+  views and orbits only turn and center, a resize keeps the zoom. A zoom from anything else (the
+  wheel, a pinch) is seen in `useFrame` and calls `onLifeSizeLost`; F (`withView` 'fit') and
+  switching to perspective turn it off too.
 - **Auto perspective**: each pane's `autoOrtho` (`withView` in `Viewport.tsx`): axis views
   (`AXIS_VIEWS`) switch to orthographic, turning away (`OFF_AXIS_VIEWS`, or `RotateWatch` as soon
   as the mouse turns the view) goes back to perspective only if it switched automatically; 5 or
