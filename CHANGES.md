@@ -50,6 +50,14 @@ history is in [CHANGELOG.md](CHANGELOG.md).
 - Ctrl+O for File > Open, and File > Open Recent: the last 10 models opened or saved, kept
   across visits. Chrome and Edge open the file on disk as it is now (asking once a visit to
   allow it), and save back to it; other browsers open the copy last opened or saved here.
+- File > Export > STL leaves the model as it was. OpenVSP's STL export turns what it writes
+  into a Mesh component, leaves it in the model and hides everything else (and the next export
+  writes that Mesh again); here the Mesh goes once the file is written, and every geom is
+  shown or hidden, and selected, as before.
+- The STL Options have a Resolution section (as in TitanVSP): with Modify Resolution ticked, the
+  STL is written at its own Tess U (geoms without sections, like pods), Section Tess U (every
+  section of wings, fuselages and stacks), Tess W and Cap Tess instead of each geom's, and each
+  geom gets its own resolution back after. The settings are saved with the model.
 - A finished VSPAERO run's result files (`.history`, `.polar`, `.lod`, `.adb`...) are saved next
   to the model on disk: the first time, a toast asks for the model's folder (Chrome and Edge);
   later runs of that model save there by themselves, and the folder is remembered across

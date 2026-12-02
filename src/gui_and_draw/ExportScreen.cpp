@@ -21,6 +21,7 @@
 #include "SVGOptionsScreen.h"
 #include "AirfoilExportScreen.h"
 #include "ModeMgr.h"
+#include "StlHelper.h"
 
 using namespace vsp;
 
@@ -178,6 +179,51 @@ void ExportScreen::Hide()
     m_ScreenMgr->SetUpdateFlag( true );
 }
 
+// An STL export makes a Mesh Geom of what it writes, leaves it in the model and hides everything
+// else (Vehicle::WriteSTLFile), and the next export writes that Mesh again, whatever resolution
+// the STL Options ask for.  Exporting from this screen leaves the model as it was instead: a Mesh
+// the export made is deleted once the file is written, and every Geom is shown or hidden, and
+// selected, as before.  (The export's own resolution, when asked for, is put back by
+// Vehicle::ExportFile.)  The API's ExportFile still leaves the Mesh, and returns its ID.
+void ExportScreen::ExportSTLLeavingModel( const string &newfile, int write_set, int degen_set, int intSubsFlag, bool useMode, const string &modeID )
+{
+    Vehicle* veh = m_ScreenMgr->GetVehiclePtr();
+
+    vector< string > geoms = veh->GetGeomVec();
+    vector< bool > shown;
+    for ( const string & id : geoms )
+    {
+        Geom* g = veh->FindGeom( id );
+        shown.push_back( g && g->GetSetFlag( SET_SHOWN ) );
+    }
+    vector< string > active = veh->GetActiveGeomVec();
+
+    string mesh_id = veh->ExportFile( newfile, write_set, degen_set, intSubsFlag, EXPORT_STL, useMode, modeID );
+
+    if ( !mesh_id.empty() && !vector_contains_val( geoms, mesh_id ) && veh->FindGeom( mesh_id ) )
+    {
+        veh->DeleteGeomVec( vector< string >{ mesh_id } );
+    }
+    for ( size_t i = 0; i < geoms.size(); i++ )
+    {
+        Geom* g = veh->FindGeom( geoms[i] );
+        if ( g )
+        {
+            if ( shown[i] )
+            {
+                g->Show();
+            }
+            else
+            {
+                g->NoShow();
+            }
+        }
+    }
+    veh->SetActiveGeomVec( active );
+
+    m_ScreenMgr->SetUpdateFlag( true );
+}
+
 void ExportScreen::ExportFile( string &newfile, int write_set, int degen_set, int intSubsFlag, int type, bool useMode, const string &modeID )
 {
     Vehicle* veh = m_ScreenMgr->GetVehiclePtr();
@@ -326,6 +372,10 @@ void ExportScreen::ExportFile( string &newfile, int write_set, int degen_set, in
             {
                 VspAlert( "%s, %s not written", err.c_str(), newfile.c_str() );
             }
+        }
+        else if ( type == EXPORT_STL )
+        {
+            ExportSTLLeavingModel( newfile, write_set, degen_set, intSubsFlag, useMode, modeID );
         }
         else
         {
