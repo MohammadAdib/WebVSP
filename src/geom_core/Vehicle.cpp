@@ -77,7 +77,7 @@ Vehicle::Vehicle()
     SetParmContainerType( vsp::ATTROBJ_VEH );
     AttachAttrCollection();
 
-    m_STEPLenUnit.Init( "LenUnit", "STEPSettings", this, vsp::LEN_FT, vsp::LEN_MM, vsp::LEN_YD );
+    m_STEPLenUnit.Init( "LenUnit", "STEPSettings", this, vsp::LEN_MM, vsp::LEN_MM, vsp::LEN_YD );
     m_STEPTol.Init( "Tolerance", "STEPSettings", this, 1e-6, 1e-12, 1e12 );
     m_STEPSplitSurfs.Init( "SplitSurfs", "STEPSettings", this, true, 0, 1 );
     m_STEPSplitSubSurfs.Init( "SplitSubSurfs", "STEPSettings", this, false, 0, 1 );
@@ -113,7 +113,7 @@ Vehicle::Vehicle()
     m_STEPStructureLabelAirfoilPart.Init( "StructureLabelAirfoilPart", "STEPSettings", this, true, 0, 1 );
     m_STEPStructureLabelDelim.Init( "StructureLabelDelim", "STEPSettings", this, vsp::DELIM_COMMA, vsp::DELIM_COMMA, vsp::DELIM_NUM_TYPES - 1 );
 
-    m_IGESLenUnit.Init( "LenUnit", "IGESSettings", this, vsp::LEN_FT, vsp::LEN_MM, vsp::LEN_FT );
+    m_IGESLenUnit.Init( "LenUnit", "IGESSettings", this, vsp::LEN_MM, vsp::LEN_MM, vsp::LEN_FT );
     m_IGESSplitSurfs.Init( "SplitSurfs", "IGESSettings", this, true, 0, 1 );
     m_IGESSplitSubSurfs.Init( "SplitSubSurfs", "IGESSettings", this, false, 0, 1 );
     m_IGESToCubic.Init( "ToCubic", "IGESSettings", this, false, 0, 1 );

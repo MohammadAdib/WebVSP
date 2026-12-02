@@ -86,7 +86,7 @@ IntersectSettings::IntersectSettings() : MeshCommonSettings()
     m_UseMode.Init( "UseMode", "Global", this, false, false, true );
     m_UseMode.SetDescript( "Flag to control whether modes are used instead of sets." );
 
-    m_CADLenUnit.Init( "CADLenUnit", "ExportIntersect", this, vsp::LEN_FT, vsp::LEN_MM, vsp::LEN_YD );
+    m_CADLenUnit.Init( "CADLenUnit", "ExportIntersect", this, vsp::LEN_MM, vsp::LEN_MM, vsp::LEN_YD );
     m_STEPTol.Init( "STEPTol", "ExportIntersect", this, 1e-6, 1e-12, 1e12 );
     m_STEPTol.SetDescript( "Tolerance written to STEP files, and the tolerance trimmed CAD curves are built to" );
     m_STEPMergePoints.Init( "STEPMergePoints", "ExportIntersect", this, false, 0, 1 );
