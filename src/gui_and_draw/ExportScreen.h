@@ -30,6 +30,8 @@ public:
     bool Update();
 
     void ExportFile( string &newfile, int write_set, int degen_set, int intSubsFlag, int type, bool useMode, const string &modeID );
+    // Writes an STL and leaves the model as it was (no Mesh left behind, nothing hidden).
+    void ExportSTLLeavingModel( const string &newfile, int write_set, int degen_set, int intSubsFlag, bool useMode, const string &modeID );
 
     void CallBack( Fl_Widget *w );
     static void staticScreenCB( Fl_Widget *w, void* data )
