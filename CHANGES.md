@@ -70,6 +70,8 @@ Everything WebVSP changes or adds on top of **OpenVSP 3.43.3** (commit `2dd44120
   STL is written at its own Tess U (geoms without sections, like pods), Section Tess U (every
   section of wings, fuselages and stacks), Tess W and Cap Tess instead of each geom's, and each
   geom gets its own resolution back after. The settings are saved with the model.
+- STEP and IGES files export in millimetres by default instead of feet (as in TitanVSP), the
+  Surface Intersection's CAD files too. A model saved with another unit keeps it.
 - A finished VSPAERO run's result files (`.history`, `.polar`, `.lod`, `.adb`...) are saved next
   to the model on disk: the first time, a toast asks for the model's folder (Chrome and Edge);
   later runs of that model save there by themselves, and the folder is remembered across
