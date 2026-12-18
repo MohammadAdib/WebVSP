@@ -12,9 +12,18 @@ FOREACH( SC_LIB sdai_ap203 stepeditor stepcore stepdai steputils )
 		${STEPCODE_INSTALL_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}${SC_LIB}-static${CMAKE_STATIC_LIBRARY_SUFFIX} )
 ENDFOREACH()
 
+# Built for WebAssembly (WebVSP), the tools STEPcode runs while it builds (its schema scanner and
+# exp2cxx) are WebAssembly too: web/wasm/stepcode_node.cmake has them run with Node.
+SET( STEPCODE_PATCH )
+IF( EMSCRIPTEN )
+	SET( STEPCODE_PATCH PATCH_COMMAND ${CMAKE_COMMAND} -DSC_SRC=<SOURCE_DIR>
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/../web/wasm/stepcode_node.cmake )
+ENDIF()
+
 ExternalProject_Add( STEPCODE
 	URL ${CMAKE_CURRENT_SOURCE_DIR}/stepcode-4897d6118a9b.zip
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+	${STEPCODE_PATCH}
 	INSTALL_DIR ${STEPCODE_INSTALL_DIR}
 	CMAKE_ARGS -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 		-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
@@ -32,3 +41,6 @@ ExternalProject_Add( STEPCODE
 		-DSC_ENABLE_TESTING=OFF
 	BUILD_BYPRODUCTS ${STEPCODE_BYPRODUCTS}
 )
+IF( EMSCRIPTEN )
+	ExternalProject_Add_StepDependencies( STEPCODE patch ${CMAKE_CURRENT_SOURCE_DIR}/../web/wasm/stepcode_node.cmake )
+ENDIF()

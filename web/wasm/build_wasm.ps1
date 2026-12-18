@@ -9,8 +9,8 @@
 # With ccache on PATH, compiles go through it (set CCACHE_COMPILERCHECK so a reinstalled emsdk
 # of the same version still hits; the workflow does).
 #
-# STEPcode is skipped: its build runs a schema code generator, which would itself be
-# compiled to WebAssembly and can't run during the build (STEP export is unavailable).
+# STEPcode's build runs tools of its own (a schema scanner and exp2cxx, which generate the STEP
+# schema's code); built with Emscripten they're run with Node (see stepcode_node.cmake).
 param(
     [ValidateSet('libs', 'fltk', 'vsp', 'all')]
     [string]$Stage = 'all',
@@ -46,7 +46,7 @@ if ($Stage -in 'libs', 'all') {
     # Graphics on (the GUI is mirrored to the page): exprparse and GLM build as usual; GLEW
     # comes with Emscripten; FLTK is built separately for the browser platform (below).
     cmake -S "$root/Libraries" -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release `
-        -DVSP_NO_GRAPHICS=OFF -DVSP_USE_SYSTEM_STEPCODE=ON -DVSP_USE_SYSTEM_GLEW=ON -DVSP_USE_SYSTEM_FLTK=ON
+        -DVSP_NO_GRAPHICS=OFF -DVSP_USE_SYSTEM_STEPCODE=OFF -DVSP_USE_SYSTEM_GLEW=ON -DVSP_USE_SYSTEM_FLTK=ON
     if ($LASTEXITCODE -ne 0) { throw 'libraries: configure failed' }
     cmake --build $BuildDir
     if ($LASTEXITCODE -ne 0) { throw 'libraries: build failed' }

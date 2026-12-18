@@ -62,12 +62,14 @@ the work lives in a handful of files.
 | `engine/CMakeLists.txt` | Include paths (geom_core's, since the engine reads draw objects) and link options for `vsp_wasm` and the `vspaero`/`vsploads` worker programs. `vsp_wasm` embeds OpenVSP's custom geom scripts (`examples/CustomScripts`) at `/CustomScripts`, where OpenVSP looks for them (`./CustomScripts/`). |
 | `engine/smoke.cpp` | Smoke test of the core build: builds a model, tessellates it, round-trips a .vsp3 (run with node). |
 | `serve.ps1` | Builds the page and serves the production build (with isolation headers) on :4173. |
+| `stepcode_node.cmake` | STEPcode's patch step (`Libraries/cmake/External_STEPCode.cmake`, for Emscripten): STEPcode runs tools of its own as it builds (its schema scanner while configuring, `exp2cxx` to generate the AP203 schema's C++), and built with Emscripten they're JavaScript, so they're run with Node (`CMAKE_CROSSCOMPILING_EMULATOR`) and linked with `NODERAWFS` (the real file system). It also asks for POSIX functions (`_DEFAULT_SOURCE`) Emscripten's C library hides in STEPcode's strict C/C++ mode. Patches each file from its kept original (`.orig`), so it can run again. |
 
 ### The page: `web/frontend/`
 
 | Path | Role |
 |---|---|
 | `public/coi-sw.js` | Service worker adding the cross-origin isolation headers (SharedArrayBuffer needs them; GitHub Pages can't send them). |
+| `public/manifest.webmanifest` | The installable app: name, icons, and `file_handlers` (`.vsp3`, each file in a window of its own: `launch_type` `multiple-clients`). |
 | `public/program.worker.js` | Runs one vspaero/vsploads per run, with copies of the working files. |
 | `vite.config.ts` | Relative base path (works under `/WebVSP/`), isolation headers for dev/preview. |
 | `src/main.tsx` | Makes the page cross-origin isolated (registers the service worker, reloads once), mounts `App`. |
@@ -76,6 +78,7 @@ the work lives in a handful of files.
 | `src/api/client.ts` | `api.*` (model, geomTypes, bbox, mesh, pick, geomOrigin, moveGeoms, rotateGeoms, scaleGeoms, duplicateGeoms, setDrawType) and `connectEvents`. |
 | `src/api/wasmEngine.ts` | The engine's page side: loads the module, `wasmRequest(method, path)` → `call`, a polling loop over `take()` delivering results/events/mirror output, file choosers via the browser's pickers, `runProgram` for VSPAERO, `openViewer` for the results viewer. `window.__webvspEngine.request(...)` is exposed for the console. |
 | `src/api/recentFiles.ts` | File > Open Recent's list (`useRecent`): the last 10 models opened or saved under a new name, with their file handles (Chrome/Edge) or contents (other browsers), kept in IndexedDB per site; `readRecent` reads one back (asking to allow it). |
+| `src/api/launchFiles.ts` | Files the computer opens the installed app with (the manifest's `file_handlers`): takes them from the browser's `launchQueue` and hands the first to `setLaunchOpener`'s opener (the menu bar's, once OpenVSP's menu is there), holding it until then. |
 | `src/api/fileNote.ts` | The moment's note beside the file name (bottom left of the 3D view): "Saved" once a save is on disk, "Downloaded", or why a file couldn't be opened. |
 | `src/api/idb.ts` | The `webvsp` IndexedDB database and its object stores (`resultFolders`, `recentFiles`); raise its version to add one. |
 | `src/api/mesh.ts` | Decoder for the `VSPM` mesh payload; the format is documented at its top. |
@@ -108,7 +111,7 @@ the work lives in a handful of files.
 | `src/util/WebProcess.{h,cpp}`, `ProcessUtil.cpp` | Under Emscripten, external programs (vspaero, vsploads) are run by the page in workers. |
 | `src/external/sixseries/NACA_6_series.c`, `Airfoil.h` | Signature fixes that trap in WebAssembly. |
 | `src/vsp_aero/Solver/VSP_Solver.C`, `src/vsp_aero/CMakeLists.txt` | OpenMP guard; the desktop viewer is skipped in WebAssembly builds. |
-| `VSP_NO_STEP` (CMake) | Builds without STEPcode. |
+| `Libraries/cmake/External_STEPCode.cmake` | For Emscripten, patches STEPcode with `web/wasm/stepcode_node.cmake` (a patch step that reruns when that script changes), so STEP export works in the browser. (`VSP_NO_STEP`, the source's guards for building without STEPcode, is no longer set.) |
 
 ---
 
@@ -223,6 +226,11 @@ opened or saved under a new name) to a linked file, `noteModelFile` puts it at t
 picked file would be (`queueOpen`), then picks OpenVSP's own File > Open, whose file chooser
 `answerFileDialog` answers with that file instead of the picker. So it opens exactly as
 File > Open does.
+
+Opening a `.vsp3` with the installed app (Chrome, Edge: the manifest's `file_handlers`) starts a
+window with the file in the browser's launch queue; `api/launchFiles.ts` takes it, and once the
+mirrored menu bar is there, `MirrorMenuBar` opens it the same way (`openLaunched`: `queueOpen`
+with the file's handle, then File > Open), so File > Save writes back to it.
 
 ### Mesh payload (`VSPM`)
 
@@ -451,12 +459,13 @@ then deploys to GitHub Pages. Nothing is built or uploaded by hand, so any clone
 
 - **Repos and branches.** `main` tracks `origin` (`MohammadAdib/WebVSP`); pushing it deploys.
   `legacy` is WebVSP on OpenVSP 3.43.3 (the tag `OpenVSP_3.43.3` plus WebVSP's changes, ported:
-  no NGon meshes, STEP guards and the tree widget's icon clicks done 3.43's way); it shares
-  `main`'s page. Bring `main`'s later changes to it by cherry-picking them (never merge `main`
-  into it: that would bring OpenVSP 3.55 with them). `upstream` is OpenVSP itself, for pulling
-  its releases: **never push to it** (its push URL is disabled). `MohammadAdib/WebVSP` is a
-  GitHub fork of `OpenVSP/OpenVSP`, so GitHub compares it with upstream and can sync OpenVSP's
-  new commits.
+  no NGon meshes, STEP guards and the tree widget's icon clicks done 3.43's way; and 3.55's
+  STEPcode, OpenVSP's `8467cd160` and `9c0558800`, as 3.43's no longer configures with current
+  CMake); it shares `main`'s page. Bring `main`'s later changes to it by cherry-picking them
+  (never merge `main` into it: that would bring OpenVSP 3.55 with them). `upstream` is OpenVSP
+  itself, for pulling its releases: **never push to it** (its push URL is disabled).
+  `MohammadAdib/WebVSP` is a GitHub fork of `OpenVSP/OpenVSP`, so GitHub compares it with
+  upstream and can sync OpenVSP's new commits.
 - **Commits**: only when asked; no AI co-author or "Generated with" lines.
 - **Threading.** All OpenVSP calls happen on OpenVSP's pthread in the module. The page reaches
   it only through the exported, thread-safe functions; WebMirror's `PostEvent` and
@@ -477,8 +486,7 @@ then deploys to GitHub Pages. Nothing is built or uploaded by hand, so any clone
 
 ## 9. Not supported yet, and known OpenVSP issues
 
-- STEP export (`VSP_NO_STEP`), multithreaded VSPAERO, CalculiX, the desktop VSPAERO viewer (the
-  page's viewer replaces it).
+- Multithreaded VSPAERO, CalculiX, the desktop VSPAERO viewer (the page's viewer replaces it).
 - The page's results viewer: control surfaces, rotors, cut planes, coarse mesh levels, surface
   selection, export.
 - OpenVSP (desktop too) doesn't save NGon mesh data to `.vsp3` files (`NGonMeshGeom::EncodeXml`

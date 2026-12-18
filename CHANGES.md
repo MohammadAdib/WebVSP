@@ -11,7 +11,9 @@ history is in [CHANGELOG.md](CHANGELOG.md).
 - Hosted on GitHub Pages; a push to `main` builds the engine and the page in CI and deploys them,
   with nothing built or uploaded by hand.
 - The same on OpenVSP 3.43.3 at `/legacy` (the `legacy` branch), built and deployed with it.
-- The WebVSP icon as the favicon, and installable as an app (a web app manifest).
+- The WebVSP icon as the favicon, and installable as an app (a web app manifest). Installed from
+  Chrome or Edge, it opens `.vsp3` files from the computer (double-click one, or Open with), each
+  in a window of its own, linked to the file so File > Save writes back to it.
 
 ## OpenVSP's GUI, mirrored
 
@@ -175,8 +177,9 @@ history is in [CHANGELOG.md](CHANGELOG.md).
 ## Building for WebAssembly
 
 - Portability fixes so the OpenVSP core builds for WebAssembly: AngelScript calling conventions,
-  NACA 6-series signatures, an OpenMP guard in VSPAERO, building without STEPcode
-  (`VSP_NO_STEP`).
+  NACA 6-series signatures, an OpenMP guard in VSPAERO.
+- STEPcode built for WebAssembly, so STEP export works: the tools it runs while it builds (its
+  schema scanner and the schema code generator, exp2cxx) are run with Node.
 - OpenVSP's custom geoms (Box, Cone, Disk, Duct, Seat, TransportFuse...) in the Geom Browser's
   list: their scripts (`examples/CustomScripts`, which the desktop installs by the program) are
   built into the engine.
