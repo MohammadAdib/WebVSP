@@ -45,7 +45,7 @@ Nothing to install. OpenVSP and all of its functionality, compiled to WebAssembl
   and VSPAERO's results can be saved next to the model.
   Each tab is its own window with its own model.
 
-Not available yet: STEP export, multithreaded VSPAERO.
+Not available yet: multithreaded VSPAERO.
 
 See [CHANGES.md](CHANGES.md) for everything WebVSP adds.
 

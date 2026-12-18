@@ -1,6 +1,6 @@
 {
-  "name": "WebVSP",
-  "short_name": "WebVSP",
+  "name": "WebVSP (OpenVSP 3.43)",
+  "short_name": "WebVSP 3.43",
   "description": "OpenVSP, NASA's parametric aircraft geometry tool, in the browser.",
   "start_url": "./",
   "scope": "./",
@@ -10,5 +10,16 @@
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": { "application/x-openvsp": [".vsp3"] },
+      "icons": [
+        { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+      ],
+      "launch_type": "multiple-clients"
+    }
   ]
 }

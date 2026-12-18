@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { fileNote } from '../api/fileNote'
+import { setLaunchOpener } from '../api/launchFiles'
 import { clearRecent, readRecent, useRecent, type RecentFile } from '../api/recentFiles'
 import { setSolverRunning, useSolverRun } from '../api/solverRun'
 import { queueOpen } from '../api/wasmEngine'
@@ -276,6 +278,19 @@ async function openRecent(r: RecentFile, pickOpen: () => void) {
   pickOpen()
 }
 
+/** A .vsp3 the computer opened WebVSP with (api/launchFiles.ts), opened as a recent file is:
+ *  linked to the file on disk, so File > Save writes it back. */
+async function openLaunched(handle: FileSystemFileHandle, pickOpen: () => void) {
+  try {
+    const file = await handle.getFile()
+    await queueOpen({ name: file.name, handle, data: new Uint8Array(await file.arrayBuffer()) })
+    pickOpen()
+  } catch (err) {
+    console.warn(`WebVSP: couldn't open ${handle.name}`, err)
+    fileNote(`Couldn't open ${handle.name}`, { failed: true })
+  }
+}
+
 // The 3D view is ours, so camera items in the View menu drive our viewport.
 const VIEW_ITEMS: Record<string, ViewName> = {
   Top: 'top', Front: 'front', Left: 'left', 'Left Iso': 'leftiso', Bottom: 'bottom', Rear: 'rear', Right: 'right',
@@ -342,6 +357,14 @@ export function MirrorMenuBar() {
   const recent = useRecent((s) => s.list)
   const blenderMouse = useStore((s) => s.blenderMouse)
   const tree = useMemo(() => buildMenu(bar, recent, blenderMouse), [bar, recent, blenderMouse])
+
+  // A .vsp3 the computer opened WebVSP with: through File > Open, now that the menu is here.
+  useEffect(() => {
+    const open = tree.find((n) => labelText(n.item.label) === 'File')?.children.find((n) => labelText(n.item.label) === 'Open...')
+    if (!bar || !open) return
+    setLaunchOpener((handle) => void openLaunched(handle, () => activate(bar, open, ['File'])))
+    return () => setLaunchOpener(null)
+  }, [bar, tree])
 
   useEffect(() => {
     if (open === null) return

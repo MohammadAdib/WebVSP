@@ -50,11 +50,10 @@ http://localhost:5173/ using the same output. Hard-refresh after rebuilding the 
 | VSPAERO | `src/util/WebProcess.h`, `web/frontend/public/program.worker.js` | `vspaero` and `vsploads` are WebAssembly programs too; OpenVSP starts them through the page, which runs each in a worker with copies of the working files. Single-threaded. |
 | Scripting | `src/geom_core/ScriptCall.h` | AngelScript can't call native functions in WebAssembly; registrations go through generic wrappers. |
 | Build | `build_wasm.ps1`, `toolchain.cmake` | Everything is built with `-pthread -fwasm-exceptions`. |
+| STEP | `stepcode_node.cmake` | STEPcode (STEP export) runs tools of its own while it builds, which come out as WebAssembly too: they're run with Node, using the computer's file system. |
 
 ## Not available (yet)
 
-- **STEP export**: STEPcode's build runs a code generator, which can't run when cross-compiling
-  (`VSP_NO_STEP`).
 - **VSPAERO's desktop viewer** (`vspviewer`, an OpenGL program). VSPAERO > Launch Viewer opens
   the page's own results viewer instead (`web/frontend/src/viewer/`).
 - **Multithreaded VSPAERO** (no OpenMP) and **CalculiX** (structural analysis, not part of
