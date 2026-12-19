@@ -26,6 +26,7 @@
 #include "DesignVarMgr.h"
 #include "DXFUtil.h"
 #include "EllipsoidGeom.h"
+#include "CylinderGeom.h"
 #include "FileUtil.h"
 #include "FitModelMgr.h"
 #include "FuselageGeom.h"
@@ -416,6 +417,7 @@ void Vehicle::Init()
     m_GeomTypeVec.push_back( GeomType( HINGE_GEOM_TYPE, "HINGE", true ) );
     m_GeomTypeVec.push_back( GeomType( CONFORMAL_GEOM_TYPE, "CONFORMAL", true ) );
     m_GeomTypeVec.push_back( GeomType( ROUTING_GEOM_TYPE, "ROUTING", true ) );
+    m_GeomTypeVec.push_back( GeomType( CYLINDER_GEOM_TYPE, "CYLINDER", true ) );
 
     //==== Get Custom Geom Types =====//
     vector< GeomType > custom_types = CustomGeomMgr.GetCustomTypes();
@@ -1119,6 +1121,10 @@ string Vehicle::CreateGeom( const GeomType & type )
     else if ( type.m_Name == "Routing" || type.m_Name == "ROUTING" )
     {
         new_geom = new RoutingGeom( this );
+    }
+    else if ( type.m_Name == "Cylinder" || type.m_Name == "CYLINDER" )
+    {
+        new_geom = new CylinderGeom( this );
     }
 
     if ( !new_geom )

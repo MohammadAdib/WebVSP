@@ -19,6 +19,7 @@
 #include "BORScreen.h"
 #include "ConformalScreen.h"
 #include "CustomScreen.h"
+#include "CylinderScreen.h"
 #include "DrawObj.h"
 #include "EllipsoidScreen.h"
 #include "FuselageScreen.h"

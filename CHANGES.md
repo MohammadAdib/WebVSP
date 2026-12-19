@@ -173,6 +173,15 @@ Everything WebVSP changes or adds on top of **OpenVSP 3.43.3** (commit `2dd44120
 - Undo groups in OpenVSP's parm undo stack (`ParmMgr::BeginUndoGroup` / `EndUndoGroup`), so a
   move or rotation of several geoms is a single step of Edit > Undo.
 
+## Components
+
+- A Cylinder component (as in TitanVSP): pick CYLINDER in the Geom Browser's type list and Add.
+  A straight round cylinder along X, from 0 to its length, closed with flat ends, set only by
+  Length and Diameter on its Design tab (10 and 2 at first); no sections to edit and no
+  blending. It exports closed and watertight and scales with the model. From the API and
+  scripts: `AddGeom( "CYLINDER" )`. Models with cylinders open in TitanVSP and back; desktop
+  OpenVSP doesn't know the component.
+
 ## VSPAERO
 
 - VSPAERO runs in the browser: `vspaero` and `vsploads` compiled to WebAssembly and run in workers,

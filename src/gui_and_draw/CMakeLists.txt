@@ -42,6 +42,7 @@ CompGeomScreen.cpp
 ConformalScreen.cpp
 CurveEditScreen.cpp
 CustomScreen.cpp
+CylinderScreen.cpp
 DegenGeomScreen.cpp
 DesignVarScreen.cpp
 DXFOptionsScreen.cpp
@@ -134,6 +135,7 @@ CompGeomScreen.h
 ConformalScreen.h
 CurveEditScreen.h
 CustomScreen.h
+CylinderScreen.h
 DegenGeomScreen.h
 DesignVarScreen.h
 DXFOptionsScreen.h
