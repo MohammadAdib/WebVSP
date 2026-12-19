@@ -48,6 +48,7 @@ CloneGeom.cpp
 CobraGeom.cpp
 ConformalGeom.cpp
 CustomGeom.cpp
+CylinderGeom.cpp
 DegenGeom.cpp
 DesignVarMgr.cpp
 EllipsoidGeom.cpp
@@ -135,6 +136,7 @@ Color.h
 ColorMgr.h
 ConformalGeom.h
 CustomGeom.h
+CylinderGeom.h
 DegenGeom.h
 DesignVarMgr.h
 EllipsoidGeom.h
