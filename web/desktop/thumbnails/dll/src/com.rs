@@ -20,8 +20,9 @@ use windows::Win32::UI::Shell::{IThumbnailProvider, IThumbnailProvider_Impl, WTS
 /// {F330165B-8E4F-4384-9F37-46CC1F961CB5}; installer.nsh registers it under this
 pub const CLSID_PROVIDER: GUID = GUID::from_u128(0xf330165b_8e4f_4384_9f37_46cc1f961cb5);
 const CLSID_KEY: &str = "Software\\Classes\\CLSID\\{F330165B-8E4F-4384-9F37-46CC1F961CB5}";
-/// Models larger than this keep their icon: OpenVSP would take too long with them.
-const MAX_BYTES: u64 = 64 << 20;
+/// Models larger than this keep their icon. Models with meshes in them run to hundreds of MB (one
+/// of 151 MB takes vspthumb about 5 s).
+const MAX_BYTES: u64 = 512 << 20;
 /// Pictures drawn at once, across Explorer's thumbnail processes: each is OpenVSP running.
 const AT_ONCE: i32 = 2;
 const TIMEOUT: Duration = Duration::from_secs(60);

@@ -461,7 +461,7 @@ prompt; `restart-to-update` asks about unsaved models in every window first.
 File Explorer previews (Windows): `thumbnails/dll` is a Rust `IThumbnailProvider` +
 `IInitializeWithStream` (CLSID `{F330165B-…}`) that runs `vspthumb.cjs` with the app's own Node
 (`ELECTRON_RUN_AS_NODE`), model on stdin, PNG on stdout (Explorer may run handlers where they can't
-write files), at most two at once (a named semaphore), up to 60 s. `build/installer.nsh` copies the
+write files), at most two at once (a named semaphore), up to 60 s, for models up to 512 MB. `build/installer.nsh` copies the
 DLL to `%LOCALAPPDATA%\WebVSP\thumbnails` under a name per version (Explorer keeps a handler loaded;
 older copies are deleted when they can be), and registers it for `.vsp3` under
 `SystemFileAssociations` with the app's paths (`App`, `Script`) in its CLSID key.
