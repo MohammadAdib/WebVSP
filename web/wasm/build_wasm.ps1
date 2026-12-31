@@ -18,10 +18,13 @@ param(
     [string]$NinjaDir = "$PSScriptRoot/../../../tools/ninja/bin",
     [string]$BuildDir = "$PSScriptRoot/../../build/libs-wasm",
     [string]$VspBuildDir = "$PSScriptRoot/../../build/vsp-wasm",
-    # Targets of the OpenVSP build: the engine module the page loads, and VSPAERO's programs.
-    [string[]]$Targets = @('vsp_wasm', 'vspaero', 'vsploads'),
+    # Targets of the OpenVSP build: the engine module the page loads, VSPAERO's programs, and the
+    # desktop app's previews of .vsp3 files.
+    [string[]]$Targets = @('vsp_wasm', 'vspaero', 'vsploads', 'vsp_thumb'),
     # Where the page serves the engine from.
-    [string]$PublicDir = "$PSScriptRoot/../frontend/public/wasm"
+    [string]$PublicDir = "$PSScriptRoot/../frontend/public/wasm",
+    # Where the desktop app takes the previews' program from (web/desktop/thumbnails).
+    [string]$ThumbDir = "$PSScriptRoot/../desktop/thumbnails"
 )
 $root = (Resolve-Path "$PSScriptRoot/../..").Path -replace '\\', '/'
 $sep = [IO.Path]::PathSeparator
@@ -88,11 +91,13 @@ if ($Stage -in 'vsp', 'all') {
     if ($LASTEXITCODE -ne 0) { throw 'OpenVSP: build failed' }
     New-Item -ItemType Directory -Force $PublicDir | Out-Null
     # The engine module, and VSPAERO's programs (run by the page in workers, see src/util/WebProcess.h).
-    $outputs = @{ vsp_wasm = @('wasm_engine', 'vsp'); vspaero = @('vsp_aero/Solver', 'vspaero'); vsploads = @('vsp_aero/Adb2Load', 'vsploads') }
+    $outputs = @{ vsp_wasm = @('wasm_engine', 'vsp'); vspaero = @('vsp_aero/Solver', 'vspaero'); vsploads = @('vsp_aero/Adb2Load', 'vsploads'); vsp_thumb = @('wasm_engine', 'vspthumb') }
     foreach ($t in $Targets) {
         if (-not $outputs.ContainsKey($t)) { continue }
         $dir, $name = $outputs[$t]
-        Copy-Item "$VspBuildDir/$dir/$name.js", "$VspBuildDir/$dir/$name.wasm" $PublicDir -Force
-        "$name copied to $((Resolve-Path $PublicDir).Path)"
+        $to = if ($t -eq 'vsp_thumb') { $ThumbDir } else { $PublicDir }
+        New-Item -ItemType Directory -Force $to | Out-Null
+        Copy-Item "$VspBuildDir/$dir/$name.js", "$VspBuildDir/$dir/$name.wasm" $to -Force
+        "$name copied to $((Resolve-Path $to).Path)"
     }
 }

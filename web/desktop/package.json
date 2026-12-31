@@ -1,0 +1,25 @@
+{
+  "name": "webvsp-desktop",
+  "productName": "WebVSP",
+  "version": "1.0.0",
+  "description": "OpenVSP, its own GUI and VSPAERO, as a desktop app",
+  "author": "Mohammad Adib",
+  "homepage": "https://mohammadadib.github.io/WebVSP/",
+  "license": "NASA-1.3",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "site": "node scripts/site.mjs",
+    "start": "electron .",
+    "pack": "electron-builder --config electron-builder.mjs --dir --publish never",
+    "dist": "electron-builder --config electron-builder.mjs --publish never",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

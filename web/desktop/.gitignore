@@ -1,0 +1,8 @@
+node_modules
+release
+site
+# Built with the engine (web/wasm/build_wasm.ps1)
+thumbnails/vspthumb.js
+thumbnails/vspthumb.wasm
+# Icons and installer script (the repository ignores build/ folders: OpenVSP's build output)
+!build/

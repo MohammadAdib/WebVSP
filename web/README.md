@@ -10,6 +10,7 @@ Live at **https://mohammadadib.github.io/WebVSP/**.
 web/
   frontend/   the page: Vite + React + TypeScript, three.js (@react-three/fiber, drei), zustand
   wasm/       the engine: OpenVSP compiled to WebAssembly, headless FLTK, build scripts
+  desktop/    the desktop app (Electron) with both sites inside, and File Explorer previews of .vsp3 files
 ```
 
 ## Build and run
@@ -34,7 +35,8 @@ that touches `src/`, `Libraries/`, `web/` or the workflow. Nothing needs buildin
 by hand, so it works from any clone. The libraries are cached and OpenVSP compiles through
 ccache, so ordinary pushes rebuild only what changed; the first run, or one that changes the
 libraries, takes much longer. The same run builds the `legacy` branch (OpenVSP 3.43) and
-deploys it at `/legacy`; pushing to `legacy` starts that run too.
+deploys it at `/legacy`; pushing to `legacy` starts that run too. It also releases the desktop
+app with both sites in it, for Windows, macOS and Linux ([desktop/README.md](desktop/README.md)).
 
 ## Design notes
 

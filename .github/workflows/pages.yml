@@ -1,13 +1,19 @@
-# Builds WebVSP and deploys it to GitHub Pages: one push to main and it's live.
-#   build   per site: the engine (OpenVSP, its GUI and VSPAERO compiled to WebAssembly by
-#           web/wasm/build_wasm.ps1), then the web app (web/frontend) with the engine in it
-#             main    OpenVSP 3.55, at the site's root
-#             legacy  OpenVSP 3.43 (the legacy branch), at /legacy
-#   deploy  both sites to GitHub Pages, as one
+# Builds WebVSP and deploys it to GitHub Pages: one push to main and it's live, and the desktop
+# app is released with it.
+#   build    per site: the engine (OpenVSP, its GUI and VSPAERO compiled to WebAssembly by
+#            web/wasm/build_wasm.ps1), then the web app (web/frontend) with the engine in it
+#              main    OpenVSP 3.57, at the site's root
+#              legacy  OpenVSP 3.43 (the legacy branch), at /legacy
+#   site     both sites as one
+#   deploy   it to GitHub Pages
+#   release  the desktop app (web/desktop, Electron with the site in it), 1.0.<run>: a draft
+#            release, the installers for Windows, macOS and Linux (desktop: built and smoke-tested
+#            on each), then published (publish); installed apps update from it
 # The third-party libraries and FLTK change rarely: they're cached, keyed on their sources.
 # OpenVSP itself compiles through ccache, so a push rebuilds only what it changed. The legacy
 # site is cached by its branch's commit, so it's rebuilt only when that branch moves; a push to
-# the legacy branch runs this workflow (see legacy.yml on that branch).
+# the legacy branch runs this workflow (see legacy.yml on that branch). Runs on other branches
+# (workflow_dispatch) build everything but deploy and release nothing.
 name: Build and deploy WebVSP
 
 on:
@@ -32,6 +38,8 @@ concurrency:
 env:
   EMSDK_VERSION: 6.0.12
   CMAKE_VERSION: 4.4.4
+  # The desktop app's version: one release per run
+  APP_VERSION: 1.0.${{ github.run_number }}
 
 jobs:
   build:
@@ -135,6 +143,9 @@ jobs:
           for f in vsp vspaero vsploads; do
             test -s web/frontend/public/wasm/$f.wasm || { echo "::error::$f.wasm was not built"; exit 1; }
           done
+          if [ "${{ matrix.site }}" = main ]; then
+            test -s web/desktop/thumbnails/vspthumb.wasm || { echo "::error::vspthumb.wasm was not built"; exit 1; }
+          fi
 
       - uses: actions/setup-node@v4
         if: steps.site.outputs.cache-hit != 'true'
@@ -156,13 +167,21 @@ jobs:
           path: web/frontend/dist
           retention-days: 7
 
-  deploy:
+      # The desktop app's previews of .vsp3 files in File Explorer draw them with this
+      - uses: actions/upload-artifact@v4
+        if: matrix.site == 'main'
+        with:
+          name: vspthumb
+          path: |
+            web/desktop/thumbnails/vspthumb.js
+            web/desktop/thumbnails/vspthumb.wasm
+          retention-days: 7
+
+  # Both sites as one, as deployed: main's at the root, legacy's in legacy/ (the last legacy site
+  # that built, if this one didn't). The Pages deploy and the desktop app both take it.
+  site:
     needs: build
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -176,7 +195,7 @@ jobs:
           name: site-legacy
           path: site/legacy
 
-      # The legacy build failed: deploy the last legacy site that built.
+      # The legacy build failed: the last legacy site that built.
       - name: Last legacy site
         if: steps.legacy.outcome != 'success'
         uses: actions/cache/restore@v4
@@ -191,6 +210,25 @@ jobs:
           if [ -d web/frontend/dist ]; then mkdir -p site/legacy && cp -r web/frontend/dist/. site/legacy/
           else echo "::warning::No legacy site to deploy"; fi
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+          retention-days: 7
+
+  deploy:
+    needs: site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
@@ -199,3 +237,113 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The desktop app (web/desktop) is released with every push to main: a draft release first,
+  # each platform's installers uploaded to it, then published, so installed apps update to it.
+  release:
+    needs: site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Draft release v${{ env.APP_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "v$APP_VERSION" >/dev/null 2>&1 || gh release create "v$APP_VERSION" --draft --target "$GITHUB_SHA" --title "WebVSP $APP_VERSION" --generate-notes
+
+  desktop:
+    name: desktop (${{ matrix.os }})
+    needs: [site, release]
+    if: ${{ !cancelled() && needs.site.result == 'success' && needs.release.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: web/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: web/desktop/site
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/desktop/package-lock.json
+
+      # Windows: File Explorer's previews of .vsp3 files (web/desktop/thumbnails): vspthumb, which
+      # draws them, and the thumbnail handler
+      - name: Previews (vspthumb)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: vspthumb
+          path: web/desktop/thumbnails
+
+      - name: Previews (File Explorer's handler)
+        if: runner.os == 'Windows'
+        working-directory: web/desktop/thumbnails/dll
+        run: cargo build --release --locked --lib
+
+      - name: Package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm ci
+          npm pkg set version="$APP_VERSION"
+          npx electron-builder --config electron-builder.mjs --publish ${{ github.ref == 'refs/heads/main' && 'always' || 'never' }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a node scripts/smoke.mjs; else node scripts/smoke.mjs; fi
+
+      - name: A preview, through File Explorer's handler
+        if: runner.os == 'Windows'
+        working-directory: web/desktop/thumbnails/dll
+        shell: bash
+        env:
+          WEBVSP_THUMBS_APP: ${{ github.workspace }}\web\desktop\release\win-unpacked\WebVSP.exe
+          WEBVSP_THUMBS_SCRIPT: ${{ github.workspace }}\web\desktop\release\win-unpacked\resources\thumbnails\vspthumb.cjs
+        run: cargo run --release --locked --example comtest -- target/release/webvsp_thumbs.dll "../../release/smoke/smoke test.vsp3" ../../release/smoke/smoke-explorer.png 256
+
+      - name: Upload the installers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          if-no-files-found: ignore
+          path: |
+            web/desktop/release/*.exe
+            web/desktop/release/*.dmg
+            web/desktop/release/*.AppImage
+            web/desktop/release/smoke/smoke*
+
+  publish:
+    needs: desktop
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release v${{ env.APP_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release edit "v$APP_VERSION" --draft=false --latest
+          # Drafts left by runs a newer push stopped
+          gh release list --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' |
+            while read -r tag; do [ "$tag" = "v$APP_VERSION" ] || gh release delete "$tag" --yes; done

@@ -538,7 +538,7 @@ function zoomAt(ctl: OrbitControlsImpl, el: HTMLElement, x: number, y: number, f
  *   Mouse: middle drag orbits, Shift + middle drag pans, Ctrl + middle drag zooms (down: in);
  *   the wheel zooms (a notch: 1.2 times), Ctrl + wheel pans sideways, Shift + wheel up or down.
  *   Touchpad: two fingers orbit, Shift + two fingers pan, Ctrl (or Cmd) + two fingers and a
- *   pinch zoom.
+ *   pinch zoom (a pinch comes as Ctrl + wheel without Ctrl pressed, however its deltas look).
  * Zooming goes toward the cursor, as the orbit controls do (Blender's Zoom to Mouse Position).
  * The left button only selects, the right one only cancels.
  */
@@ -581,6 +581,14 @@ function useBlenderMouse(ctl: OrbitControlsImpl, el: HTMLElement, on: boolean) {
     // Middle-button autoscroll starts from the mouse event.
     const onMouseDown = (e: MouseEvent) => e.button === 1 && e.preventDefault()
 
+    // Browsers send a touchpad's pinch as Ctrl + wheel, with the Ctrl key not pressed: whether it
+    // is pressed is followed here, so a pinch zooms rather than panning as Ctrl + wheel does.
+    let ctrlDown = false
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Control') ctrlDown = e.type === 'keydown'
+    }
+    const onBlur = () => (ctrlDown = false)
+
     let gesture: { touchpad: boolean; timer: number } | null = null
     const onWheel = (e: WheelEvent) => {
       // Ahead of the orbit controls (this listens on the canvas's parent, capturing): the
@@ -597,6 +605,13 @@ function useBlenderMouse(ctl: OrbitControlsImpl, el: HTMLElement, on: boolean) {
         gesture = null
         events.dispatchEvent({ type: 'end' })
       }, WHEEL_GESTURE_MS)
+      if (e.ctrlKey && !ctrlDown && !e.metaKey) {
+        // A pinch: by its delta, or a notch at a time where the touchpad's driver sends it as
+        // wheel notches (some on Windows do)
+        const notches = !fromTouchpad(e)
+        zoomAt(ctl, el, e.clientX, e.clientY, notches ? BLENDER_WHEEL_ZOOM ** (Math.sign(e.deltaY) * wheelNotches(e)) : Math.exp(e.deltaY * TOUCHPAD_ZOOM))
+        return
+      }
       if (gesture.touchpad) {
         // The fingers drag the model the way they'd scroll a page.
         if (e.ctrlKey || e.metaKey) zoomAt(ctl, el, e.clientX, e.clientY, Math.exp(e.deltaY * TOUCHPAD_ZOOM))
@@ -637,6 +652,9 @@ function useBlenderMouse(ctl: OrbitControlsImpl, el: HTMLElement, on: boolean) {
     el.addEventListener('pointerdown', onDown)
     el.addEventListener('mousedown', onMouseDown)
     host.addEventListener('wheel', onWheel, { capture: true, passive: false })
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKey, true)
+    window.addEventListener('blur', onBlur)
     el.addEventListener('gesturestart', onGestureStart)
     el.addEventListener('gesturechange', onGestureChange)
     el.addEventListener('gestureend', onGestureEnd)
@@ -645,6 +663,9 @@ function useBlenderMouse(ctl: OrbitControlsImpl, el: HTMLElement, on: boolean) {
       el.removeEventListener('pointerdown', onDown)
       el.removeEventListener('mousedown', onMouseDown)
       host.removeEventListener('wheel', onWheel, { capture: true })
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
+      window.removeEventListener('blur', onBlur)
       el.removeEventListener('gesturestart', onGestureStart)
       el.removeEventListener('gesturechange', onGestureChange)
       el.removeEventListener('gestureend', onGestureEnd)

@@ -1,7 +1,7 @@
 # WebVSP changes
 
-Everything WebVSP changes or adds on top of **OpenVSP 3.55.0** (commit `5240ef210`). OpenVSP's own
-history is in [CHANGELOG.md](CHANGELOG.md).
+Everything WebVSP changes or adds on top of **OpenVSP 3.57.1** (commit `db456f703`; before that, 3.55.0).
+OpenVSP's own history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## In the browser
 
@@ -11,9 +11,28 @@ history is in [CHANGELOG.md](CHANGELOG.md).
 - Hosted on GitHub Pages; a push to `main` builds the engine and the page in CI and deploys them,
   with nothing built or uploaded by hand.
 - The same on OpenVSP 3.43.3 at `/legacy` (the `legacy` branch), built and deployed with it.
+- Help's last items, always there, switch between the two: *OpenVSP 3.57.1* and *OpenVSP 3.43.3*, the one in
+  use checked (each site's version comes from its build: `openvsp.json`). Unsaved changes are asked about first.
 - The WebVSP icon as the favicon, and installable as an app (a web app manifest). Installed from
   Chrome or Edge, it opens `.vsp3` files from the computer (double-click one, or Open with), each
   in a window of its own, linked to the file so File > Save writes back to it.
+
+## Desktop app
+
+- WebVSP as a desktop app (Electron, `web/desktop`) for Windows, macOS and Linux, with both OpenVSPs inside,
+  served from the app (cross-origin isolated by its own headers), so it works offline.
+- The top bar is the window's title bar, with the system's window buttons on it.
+- Files by their paths: the computer's own file choosers, and File > Save, Open Recent and VSPAERO's results
+  (saved next to the model, without asking for its folder) without the browser's permission prompts.
+- `.vsp3` files open in it from the computer, each model in a window of its own (one with nothing in it yet takes
+  the next); closing a window with unsaved changes asks first.
+- File Explorer previews of `.vsp3` files (Windows): `vspthumb` (OpenVSP compiled to WebAssembly, built with the
+  engine) tessellates the model and draws it shaded and outlined, from the 3D view's first direction; a thumbnail
+  handler runs it with the app's own Node.
+- Updates from GitHub Releases, downloaded in the background; then it asks whether to restart and update now
+  (later: when it closes). Help > Check for Updates.
+- Released with every push to `main` (1.0.<run>): installers built and smoke-tested on each platform, from the same
+  build as the website.
 
 ## OpenVSP's GUI, mirrored
 
@@ -100,8 +119,9 @@ history is in [CHANGELOG.md](CHANGELOG.md).
 - View > Blender mouse controls (remembered): Blender's navigation with the mouse and touchpad
   instead. Middle drag orbits, Shift + middle drag pans, Ctrl + middle drag zooms; the wheel
   zooms (toward the cursor), Ctrl + wheel pans sideways and Shift + wheel up or down. On a
-  touchpad two fingers orbit, Shift + two fingers pan, Ctrl + two fingers or a pinch zoom. The
-  left button only selects.
+  touchpad two fingers orbit, Shift + two fingers pan, Ctrl + two fingers or a pinch zoom (a pinch
+  is told from Ctrl + wheel by the Ctrl key not being pressed, as touchpads that send it in wheel
+  notches need). The left button only selects.
 - Life size (the ruler button beside the toolbar): the model at its real size on the screen. The
   first time, measure a disc on the screen with calipers (mm or inches) to calibrate it; then
   say what one unit of the model is (mm, cm, m, in or ft; mm at first). Both are remembered, and

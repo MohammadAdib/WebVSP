@@ -17,6 +17,23 @@ TARGET_LINK_LIBRARIES( vsp_wasm_smoke Eigen3::Eigen ${VSP_LIBRARIES_API_FIRST} )
 TARGET_INCLUDE_DIRECTORIES( vsp_wasm_smoke PRIVATE ${VSP_WASM_INCLUDES} )
 TARGET_LINK_OPTIONS( vsp_wasm_smoke PRIVATE -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB )
 
+# Previews of .vsp3 files, for the desktop app's File Explorer thumbnails (web/desktop/thumbnails):
+# a program the app runs with its own Node (vspthumb.cjs there), which loads it as a factory:
+#   const p = await createThumb({ noInitialRun: true }); p.FS.writeFile(...); p.callMain([in, out, size])
+FILE( GLOB VSP_WASM_CUSTOM_SCRIPTS ${CMAKE_SOURCE_DIR}/../examples/CustomScripts/* )
+ADD_EXECUTABLE( vsp_thumb thumb.cpp )
+SET_TARGET_PROPERTIES( vsp_thumb PROPERTIES OUTPUT_NAME vspthumb SUFFIX .js )
+TARGET_LINK_LIBRARIES( vsp_thumb Eigen3::Eigen ${VSP_LIBRARIES_API_FIRST} )
+TARGET_INCLUDE_DIRECTORIES( vsp_thumb PRIVATE ${VSP_WASM_INCLUDES} )
+TARGET_LINK_OPTIONS( vsp_thumb PRIVATE
+    -sMODULARIZE=1 -sEXPORT_NAME=createThumb -sENVIRONMENT=node
+    -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1
+    -O3 -sASSERTIONS=0
+    -sINITIAL_MEMORY=128MB -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+    -sEXPORTED_RUNTIME_METHODS=FS,callMain
+    "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/../examples/CustomScripts@/CustomScripts" )
+SET_PROPERTY( TARGET vsp_thumb APPEND PROPERTY LINK_DEPENDS ${VSP_WASM_CUSTOM_SCRIPTS} )
+
 # VSPAERO's programs, run by the page in workers when OpenVSP "starts" them (WebProcess.h):
 # each an ES module exporting a factory; every run gets a fresh instance (like a process).
 #   const p = await createProgram({ noInitialRun: true, print, printErr }); p.FS...; p.callMain(args)
