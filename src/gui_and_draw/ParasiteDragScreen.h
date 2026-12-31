@@ -140,7 +140,6 @@ protected:
     ToggleRadioGroup m_RefToggle;
     Choice m_RefWingChoice;
     SliderAdjRangeInput m_SrefSlider;
-    TriggerButton m_SrefUnit;
 
     //---- Flow Parameters ----//
     Choice m_FreestreamTypeChoice;
@@ -248,17 +247,12 @@ protected:
     GroupLayout m_ExcrescenceListLayout;
     GroupLayout m_ExcrescenceItemLayout;
     ColResizeBrowser* m_ExcresBrowser;
+    vector < int > m_ExcresSelVec;
 
     // Excrescence Inputs
     StringInput m_excresNameInput;
     Choice m_excresTypeChoice;
     SliderAdjRangeInput m_excresInput;
-
-    // Excres Labels
-    TriggerButton m_excresNameLabel;
-    TriggerButton m_excresTypeLabel;
-    TriggerButton m_excresInputLabel;
-    TriggerButton m_excresAmountLabel;
 
     // Excrescence Buttons
     TriggerButton m_excresAdd;

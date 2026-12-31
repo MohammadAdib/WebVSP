@@ -177,7 +177,7 @@ void CreateTMeshVecFromPtsCheckFlat( const Geom * geom,
                 bool flatpatch = chordwise_flat[ iustart ];
 
                 int iuend = iustart + 1;
-                while ( spanwise_flat_match[ iuend ] == flatpatch && iuend < nu - 1 )
+                while ( iuend < nu - 1 && spanwise_flat_match[ iuend ] == flatpatch )
                 {
                     iuend++;
                 }
@@ -258,13 +258,28 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
     vector< vector<vec3d> > *pnts = &(tmesh->m_XYZPnts);
     vector< vector<vec3d> > *uw_pnts = &(tmesh->m_UWPnts);
 
+    // Two points meant to coincide can differ in the last bits of their coordinates, so far from
+    // the origin the tolerance grows with them.  A fuselage 30000 long puts its tail point an
+    // ULP of 3.6e-12 from where its last ring of points collapses.
+    double maxcoord = 0.0;
+    for ( int j = 0; j < (*pnts).size(); j++ )
+    {
+        for ( int k = 0; k < (*pnts)[j].size(); k++ )
+        {
+            vec3d p = (*pnts)[j][k];
+            maxcoord = std::max( maxcoord, std::max( std::abs( p.x() ), std::max( std::abs( p.y() ), std::abs( p.z() ) ) ) );
+        }
+    }
+    edgetol = std::max( edgetol, 64.0 * DBL_EPSILON * maxcoord );
+
     vec3d norm;
     vec3d v0, v1, v2, v3;
     vec3d uw0, uw1, uw2, uw3;
     vec3d d21, d01, d03, d23, d20, d31;
 
-    int ref_start = 1 << ( n_ref + 2 ); // Offset n_ref by 2 to prevent collisions
-    int ref_end = ref_start * 2;
+    // jref and kref count quads from ref_start without wrapping, so a run of them is a plain
+    // interval.  ref_start is a multiple of 2^n_ref, so halving keeps every coarsening pair aligned.
+    int ref_start = 1 << ( n_ref + 2 );
 
     int nj = (*pnts).size();
     int nk = (*pnts)[0].size();
@@ -422,6 +437,52 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
         }
     }
 
+    // A fan is the run of triangles left where a row of quads collapses onto one point.  It
+    // never crosses a boundary line: either end of the parameter domain, a line at an integer
+    // parameter (a patch boundary), or the middle W line (wing leading edge, body top).
+    vector < bool > jbound( nj, false );
+    for ( int j = 0; j < nj; j++ )
+    {
+        double u = (*uw_pnts)[ j ][ 0 ].x();
+        jbound[ j ] = ( j == 0 || j == nj - 1 || std::abs( u - std::round( u ) ) < 1.0e-9 );
+    }
+
+    vector < bool > kbound( nk, false );
+    for ( int k = 0; k < nk; k++ )
+    {
+        double w = (*uw_pnts)[ 0 ][ k ].y();
+        kbound[ k ] = ( k == 0 || k == nk - 1 || 2 * k == nk - 1 || std::abs( w - std::round( w ) ) < 1.0e-9 );
+    }
+
+    // First line of the block of quads each quad sits in, between consecutive boundary lines.
+    vector < int > jblock( nj - 1, 0 );
+    for ( int j = 1; j < nj - 1; j++ )
+    {
+        if ( jbound[ j ] )
+        {
+            jblock[ j ] = j;
+        }
+        else
+        {
+            jblock[ j ] = jblock[ j - 1 ];
+        }
+    }
+
+    vector < int > kblock( nk - 1, 0 );
+    for ( int k = 1; k < nk - 1; k++ )
+    {
+        if ( kbound[ k ] )
+        {
+            kblock[ k ] = k;
+        }
+        else
+        {
+            kblock[ k ] = kblock[ k - 1 ];
+        }
+    }
+
+    int iQuad0 = iQuad;
+
     int jref = ref_start;
     for ( int j = 0; j < nj - 1; j++ )
     {
@@ -449,6 +510,10 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
                 evencorners = !evencorners;
             }
 
+            // Which of the quad's two triangles were built.
+            bool built_a = false;
+            bool built_b = false;
+
             if ( evencorners )
             {
                 d20 = v2 - v0;
@@ -458,11 +523,11 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
                     norm.normalize();
                     if ( flipnormal )
                     {
-                        tmesh->AddTri( v0, v2, v1, norm * -1, uw0, uw2, uw1, iQuad, jref, kref );
+                        built_a = tmesh->AddTri( v0, v2, v1, norm * -1, uw0, uw2, uw1, iQuad, jref, kref );
                     }
                     else
                     {
-                        tmesh->AddTri( v0, v1, v2, norm, uw0, uw1, uw2, iQuad, jref, kref );
+                        built_a = tmesh->AddTri( v0, v1, v2, norm, uw0, uw1, uw2, iQuad, jref, kref );
                     }
                 }
 
@@ -478,11 +543,11 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
                     norm.normalize();
                     if ( flipnormal )
                     {
-                        tmesh->AddTri( v0, v3, v2, norm * -1, uw0, uw3, uw2, iQuad, jref, kref );
+                        built_b = tmesh->AddTri( v0, v3, v2, norm * -1, uw0, uw3, uw2, iQuad, jref, kref );
                     }
                     else
                     {
-                        tmesh->AddTri( v0, v2, v3, norm, uw0, uw2, uw3, iQuad, jref, kref );
+                        built_b = tmesh->AddTri( v0, v2, v3, norm, uw0, uw2, uw3, iQuad, jref, kref );
                     }
                 }
             }
@@ -495,11 +560,11 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
                     norm.normalize();
                     if ( flipnormal )
                     {
-                        tmesh->AddTri( v0, v3, v1, norm * -1, uw0, uw3, uw1, iQuad, jref, kref );
+                        built_a = tmesh->AddTri( v0, v3, v1, norm * -1, uw0, uw3, uw1, iQuad, jref, kref );
                     }
                     else
                     {
-                        tmesh->AddTri( v0, v1, v3, norm, uw0, uw1, uw3, iQuad, jref, kref );
+                        built_a = tmesh->AddTri( v0, v1, v3, norm, uw0, uw1, uw3, iQuad, jref, kref );
                     }
                 }
 
@@ -515,29 +580,68 @@ bool BuildTMeshTris( TMesh *tmesh, bool flipnormal, double wmax, int platenum, i
                     norm.normalize();
                     if ( flipnormal )
                     {
-                        tmesh->AddTri( v1, v3, v2, norm * -1, uw1, uw3, uw2, iQuad, jref, kref );
+                        built_b = tmesh->AddTri( v1, v3, v2, norm * -1, uw1, uw3, uw2, iQuad, jref, kref );
                     }
                     else
                     {
-                        tmesh->AddTri( v1, v2, v3, norm, uw1, uw2, uw3, iQuad, jref, kref );
+                        built_b = tmesh->AddTri( v1, v2, v3, norm, uw1, uw2, uw3, iQuad, jref, kref );
                     }
                 }
+            }
+
+            // A quad with exactly one zero length edge keeps one triangle: a fan triangle.
+            // 0, 1: the K edge at j, j + 1 collapsed.  2, 3: the J edge at k, k + 1 collapsed.
+            int collapsed = -1;
+            if ( built_a != built_b )
+            {
+                bool c03 = d03.mag() <= edgetol;
+                bool c21 = d21.mag() <= edgetol;
+                bool c01 = d01.mag() <= edgetol;
+                bool c23 = d23.mag() <= edgetol;
+                int ncollapsed = ( int ) c03 + ( int ) c21 + ( int ) c01 + ( int ) c23;
+                if ( ncollapsed == 1 )
+                {
+                    if ( c03 )
+                    {
+                        collapsed = 0;
+                    }
+                    else if ( c21 )
+                    {
+                        collapsed = 1;
+                    }
+                    else if ( c01 )
+                    {
+                        collapsed = 2;
+                    }
+                    else
+                    {
+                        collapsed = 3;
+                    }
+                }
+            }
+
+            // Every triangle of one fan block shares an ID: its first quad, and which edge collapsed.
+            if ( collapsed >= 0 )
+            {
+                int jrep = j;
+                int krep = k;
+                if ( collapsed < 2 )
+                {
+                    krep = kblock[ k ];
+                }
+                else
+                {
+                    jrep = jblock[ j ];
+                }
+                tmesh->m_TVec.back()->m_FanID = 4 * ( iQuad0 + jrep * ( nk - 1 ) + krep ) + collapsed;
             }
 
             iQuad++;
 
             kref++;
-            if ( kref >= ref_end )
-            {
-                kref = ref_start;
-            }
         }
 
         jref++;
-        if ( jref >= ref_end )
-        {
-            jref = ref_start;
-        }
     }
 
     return true;
@@ -601,15 +705,23 @@ void UpdateBBox( BndBox &bbox, vector<TMesh*> &tmv, const Matrix4d &transMat )
     }
 }
 
+// Scale every node of the meshes and their split tris once, though tris share them.
+static void ScaleNodeOnce( TNode* n, double scalefac )
+{
+    if ( !n->m_ScaleMark )
+    {
+        n->m_ScaleMark = true;
+        n->m_Pnt = n->m_Pnt * ( scalefac );
+    }
+}
+
 void ApplyScale( double scalefac, vector<TMesh*> &tmv )
 {
-    unordered_set < TNode* > nodeSet;
     for ( int i = 0 ; i < ( int )tmv.size() ; i++ )
     {
         for ( int j = 0 ; j < ( int )tmv[i]->m_NVec.size() ; j++ )
         {
-            TNode* n = tmv[i]->m_NVec[j];
-            nodeSet.insert( n );
+            ScaleNodeOnce( tmv[i]->m_NVec[j], scalefac );
         }
         //==== Split Tris ====//
         for ( int j = 0 ; j < ( int )tmv[i]->m_TVec.size() ; j++ )
@@ -617,8 +729,7 @@ void ApplyScale( double scalefac, vector<TMesh*> &tmv )
             TTri* t = tmv[i]->m_TVec[j];
             for ( int k = 0 ; k < ( int )t->m_NVec.size() ; k++ )
             {
-                TNode* n = t->m_NVec[k];
-                nodeSet.insert( n );
+                ScaleNodeOnce( t->m_NVec[k], scalefac );
             }
         }
 
@@ -630,9 +741,22 @@ void ApplyScale( double scalefac, vector<TMesh*> &tmv )
             }
         }
     }
-    for ( const auto& n : nodeSet )
+
+    // Clear the marks for the next scaling.
+    for ( int i = 0 ; i < ( int )tmv.size() ; i++ )
     {
-        n->m_Pnt = n->m_Pnt * ( scalefac );
+        for ( int j = 0 ; j < ( int )tmv[i]->m_NVec.size() ; j++ )
+        {
+            tmv[i]->m_NVec[j]->m_ScaleMark = false;
+        }
+        for ( int j = 0 ; j < ( int )tmv[i]->m_TVec.size() ; j++ )
+        {
+            TTri* t = tmv[i]->m_TVec[j];
+            for ( int k = 0 ; k < ( int )t->m_NVec.size() ; k++ )
+            {
+                t->m_NVec[k]->m_ScaleMark = false;
+            }
+        }
     }
 }
 
@@ -2161,8 +2285,11 @@ bool DecideIgnoreTri( int aType, const vector < int > & bTypes, const vector < b
 
     bool aInOneNormal = false;
 
-    for ( int b = 0 ; b < ( int )aInB.size() ; b++ )
+    // Only the meshes the tri is inside matter, so only those are visited, in order.
+    for ( vector < bool >::const_iterator it = std::find( aInB.begin(), aInB.end(), true ) ; it != aInB.end() ;
+          it = std::find( it + 1, aInB.end(), true ) )
     {
+        int b = ( int )( it - aInB.begin() );
         bool aInThisB = aInB[b];
         int bType = bTypes[b];
         bool bThick = thicksurf[b];
@@ -2215,8 +2342,10 @@ bool DecideIgnoreTri( int aType, const vector < int > & bTypes, const vector < b
     }
 
     // Check non-absolute cases
-    for ( int b = 0 ; b < ( int )aInB.size() ; b++ )
+    for ( vector < bool >::const_iterator it = std::find( aInB.begin(), aInB.end(), true ) ; it != aInB.end() ;
+          it = std::find( it + 1, aInB.end(), true ) )
     {
+        int b = ( int )( it - aInB.begin() );
         bool aInThisB = aInB[b];
         int bType = bTypes[b];
         bool bThick = thicksurf[b];
@@ -2857,6 +2986,23 @@ void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &di
 
 void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &dir, int own, const vector< TMeshFaceZone > & zones )
 {
+    vector < int > cand;
+    for ( int m = 0 ; m < ( int )meshVec.size() ; m++ )
+    {
+        if ( meshVec[m] != tri->GetTMeshPtr() && meshVec[m]->m_ThickSurf )
+        {
+            cand.push_back( m );
+        }
+    }
+    DeterIntExtTri( tri, meshVec, dir, own, zones, cand );
+}
+
+// As above, testing only the meshes in cand (ascending), which must hold every thick mesh other than
+// the tri's own whose zone can contain the tri.  A point outside a mesh's zone is outside the mesh: a
+// ray from it can cross the mesh an odd number of times only where the mesh is not closed.
+void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &dir, int own, const vector< TMeshFaceZone > & zones,
+                     const vector < int > & cand )
+{
     vec3d orig = ( tri->m_N0->m_Pnt + tri->m_N1->m_Pnt + tri->m_N2->m_Pnt ) / 3.0;
     tri->m_IgnoreTriFlag = false;
     int prior = -1;
@@ -2865,12 +3011,16 @@ void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &di
     tri->m_insideSurf.clear();
     tri->m_insideSurf.resize( nmesh, false );
 
-    for ( int m = 0 ; m < ( int )meshVec.size() ; m++ )
+    for ( int c = 0 ; c < ( int )cand.size() ; c++ )
     {
-        if ( meshVec[m] != tri->GetTMeshPtr() && meshVec[m]->m_ThickSurf )
+        int m = cand[c];
+        const TMeshFaceZone &zone = zones[m];
+        if ( orig.x() >= zone.m_Lo.x() && orig.x() <= zone.m_Hi.x() &&
+             orig.y() >= zone.m_Lo.y() && orig.y() <= zone.m_Hi.y() &&
+             orig.z() >= zone.m_Lo.z() && orig.z() <= zone.m_Hi.z() )
         {
             bool inside = false;
-            if ( !CoincidentInside( tri, orig, meshVec, own, m, zones[m], inside ) )
+            if ( !CoincidentInside( tri, orig, meshVec, own, m, zone, inside ) )
             {
                 vector<double > tParmVec;
                 vector <TTri*> triVec;
@@ -2892,6 +3042,23 @@ void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &di
             }
         }
     }
+}
+
+// Whether the tri lies on a face of one of the meshes in cand, where DeterIntExtTri decides it by the
+// faces and not by a ray.
+bool OnCoincidentFace( TTri* tri, const vector< TMesh* >& meshVec, int own, const vector< TMeshFaceZone > & zones,
+                       const vector < int > & cand )
+{
+    vec3d cen = ( tri->m_N0->m_Pnt + tri->m_N1->m_Pnt + tri->m_N2->m_Pnt ) / 3.0;
+    for ( int c = 0 ; c < ( int )cand.size() ; c++ )
+    {
+        bool inside = false;
+        if ( CoincidentInside( tri, cen, meshVec, own, cand[c], zones[ cand[c] ], inside ) )
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool DeterIntExtTri( TTri* tri, TMesh* mesh, const vec3d &dir )
@@ -3256,7 +3423,7 @@ static bool CutterTMeshCompare( TMesh* a, TMesh* b )
     if ( a->m_OriginGeomID < b->m_OriginGeomID )
         return true;
 
-    if ( b->m_OriginGeomID < b->m_OriginGeomID )
+    if ( b->m_OriginGeomID < a->m_OriginGeomID )
         return false;
 
     return ( a->m_SurfNum < b->m_SurfNum );
@@ -3281,7 +3448,7 @@ TMesh* MakeCutter( TMesh *tm, const vec3d &norm )
         TTri *t = tm->m_TVec[i];
         pgm->AddFace( nod[t->m_N0->m_ID], nod[t->m_N1->m_ID], nod[t->m_N2->m_ID],
                      t->m_N0->m_UWPnt.as_vec2d_xy(), t->m_N1->m_UWPnt.as_vec2d_xy(), t->m_N2->m_UWPnt.as_vec2d_xy(),
-                     t->m_Norm, t->m_iQuad, 0, t->m_jref, t->m_kref );
+                     t->m_Norm, t->m_iQuad, 0, t->m_jref, t->m_kref, t->m_FanID );
     }
 
     // Merge Nodes and Edges to make topologically correct.
@@ -3899,6 +4066,11 @@ void IntersectTrim( vector<TMesh*> &tmv, vector<TMesh*> &subSurfVec, BndBox &bbo
     bbox = b;
 
     //==== Intersect All Mesh Geoms ====//
+    // Which meshes touch each tri lets DeterIntExt decide split tris' pieces with fewer rays.
+    for ( int i = 0 ; i < ( int )tmv.size() ; i++ )
+    {
+        tmv[i]->RecordTouches();
+    }
     for ( int i = 0 ; i < ( int )tmv.size() ; i++ )
     {
         for ( int j = i + 1 ; j < ( int )tmv.size() ; j++ )
@@ -4417,7 +4589,15 @@ void AreaSlice( vector<TMesh*> &tmv, vector<TMesh*> &slicevec, const BndBox &bbo
     {
         slicevec[s]->ComputeWetArea();
         area_vec.push_back( slicevec[s]->m_WetArea );
-        AreaCenter.push_back( TransMat.xform( slicevec[s]->m_AreaCenter ) );
+
+        vec3d cen = slicevec[s]->m_AreaCenter;
+        if ( slicevec[s]->m_WetArea <= 0 )
+        {
+            // An empty slice has no area to weight; use the middle of its plane.
+            cen = tbbox.GetCenter();
+            cen[ vsp::X_DIR ] = loc_vec[s];
+        }
+        AreaCenter.push_back( TransMat.xform( cen ) );
     }
     res->Add( new NameValData( "Slice_Area_Center", AreaCenter, "Slice center of area." ) );
     res->Add( new NameValData( "Num_Slices", ( int )slicevec.size(), "Number of slices." ) );
@@ -4438,12 +4618,12 @@ void MassSlice( vector<TMesh*> &tmv, vector<TMesh*> &slicevec, BndBox &bbox,
                 const vector<TetraMassProp*> &pointMassVec,
                 Results *res )
 {
-    double totalIxx;
-    double totalIyy;
-    double totalIzz;
-    double totalIxy;
-    double totalIxz;
-    double totalIyz;
+    double totalIxx = 0.0;
+    double totalIyy = 0.0;
+    double totalIzz = 0.0;
+    double totalIxy = 0.0;
+    double totalIxz = 0.0;
+    double totalIyz = 0.0;
 
     int i, j, s;
     bool deleteopen = false;

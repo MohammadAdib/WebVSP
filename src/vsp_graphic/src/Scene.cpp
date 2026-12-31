@@ -16,6 +16,7 @@
 #include "Lighting.h"
 #include "Clipping.h"
 #include "ByteOperationUtil.h"
+#include "gl2ps.h"
 
 #include <algorithm>
 
@@ -631,12 +632,36 @@ void Scene::draw()
         alphaList[i]->draw();
     }
     glCullFace( GL_BACK );
+    gl2psEnable( GL2PS_FRONT_FACES );
     for(int i = 0; i < (int)alphaList.size(); i++)
     {
         alphaList[i]->draw();
     }
+    gl2psDisable( GL2PS_FRONT_FACES );
     glDisable( GL_CULL_FACE );
     glDepthMask( GL_TRUE );
+
+    _clip->postdraw();
+}
+
+void Scene::drawDepth( std::vector < SceneObject * > * objects, const std::set < unsigned int > * only )
+{
+    _clip->predraw();
+
+    for ( int i = 0; i < ( int )_sceneOrder.size(); i++ )
+    {
+        Entity * entity = dynamic_cast<Entity*>( _sceneOrder[i] );
+        if ( entity && ( !only || only->count( entity->getID() ) ) )
+        {
+            unsigned int id = 0;
+            if ( objects )
+            {
+                objects->push_back( entity );
+                id = ( unsigned int )objects->size();
+            }
+            entity->drawFilled( ( id & 0xFF ) / 255.0f, ( ( id >> 8 ) & 0xFF ) / 255.0f, ( ( id >> 16 ) & 0xFF ) / 255.0f );
+        }
+    }
 
     _clip->postdraw();
 }

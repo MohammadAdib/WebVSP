@@ -353,11 +353,30 @@ void NameValData::CopyFrom( NameValData* nvd )
     xmlNodePtr root = xmlNewNode( nullptr, ( const xmlChar * )"Vsp_Attributes" );
 
     nvd->EncodeXml( root );
+    IDMgr.PreRegisterIDs( root );
     xmlNodePtr attr_node = XmlUtil::GetNode( root, "Attribute", 0 );
     DecodeXml( attr_node );
 
     xmlFreeNode( root );
     IDMgr.ResetRemapID( lastreset );
+
+    // The XML form of these types holds only their first value; the copy takes them all.
+    if ( m_Type == vsp::BOOL_DATA || m_Type == vsp::INT_DATA )
+    {
+        m_IntData = nvd->m_IntData;
+    }
+    else if ( m_Type == vsp::DOUBLE_DATA )
+    {
+        m_DoubleData = nvd->m_DoubleData;
+    }
+    else if ( m_Type == vsp::STRING_DATA )
+    {
+        m_StringData = nvd->m_StringData;
+    }
+    else if ( m_Type == vsp::PARM_REFERENCE_DATA )
+    {
+        m_ParmIDData = nvd->m_ParmIDData;
+    }
 }
 
 string NameValData::TruncateString( string str, int len )
@@ -921,6 +940,10 @@ NameValData* NameValCollection::FindPtr( const string & name, int index )
             return iter->second[index];
         }
     }
+    else if ( m_RecordMissed && std::find( m_MissedNames.begin(), m_MissedNames.end(), name ) == m_MissedNames.end() )
+    {
+        m_MissedNames.push_back( name );
+    }
 
     return nullptr;
 }
@@ -1351,10 +1374,11 @@ void AttributeCollection::DecodeXml( xmlNodePtr & node )
         // own ID before it reads its collection.
 
         //then get all the xmlNodePtrs to all the Attributes in there...
-        int num_Attr = XmlUtil::GetNumNames( dnode, "Attribute" );
+        vector< xmlNodePtr > attr_nodes = XmlUtil::GetNodes( dnode, "Attribute" );
+        int num_Attr = ( int )attr_nodes.size();
         for ( int i = 0; i < num_Attr; i++ )
         {
-            xmlNodePtr attrNode = XmlUtil::GetNode( dnode, "Attribute", i );
+            xmlNodePtr attrNode = attr_nodes[i];
             if ( attrNode )
             {
                 // The ID the attribute below will take, not this collection's own.  Resolving
@@ -1397,6 +1421,11 @@ void AttributeCollection::DecodeXml( xmlNodePtr & node )
 Results::Results( const string & name, const string & id, const string & doc ) : NameValCollection( name, id, doc )
 {
     SetDateTime();          // Set Time Stamp
+
+    // Results made in the same second still sort in the order they were made.
+    static int creation_count = 0;
+    creation_count++;
+    m_CreationCount = creation_count;
 }
 
 // Results has wrapper for NVC Add to gatekeep against unsupported datatypes
@@ -2117,6 +2146,46 @@ void Results::WriteBEMFile( const string & file_name )
 
         fclose( fid );
     }
+}
+
+//======================================================================================//
+//======================================================================================//
+//======================================================================================//
+
+
+string GetResultsCaseName( Results* res )
+{
+    if ( !res )
+    {
+        return string();
+    }
+
+    NameValData* case_name = res->FindPtr( "Case_Name", 0 );
+    if ( case_name && case_name->GetType() == vsp::STRING_DATA )
+    {
+        return case_name->GetString( 0 );
+    }
+    return string();
+}
+
+string GetResultsDisplayName( Results* res )
+{
+    if ( !res )
+    {
+        return string();
+    }
+
+    string name = GetResultsCaseName( res );
+    if ( name.empty() )
+    {
+        name = res->GetName();
+    }
+
+    if ( !res->GetNickname().empty() )
+    {
+        name = res->GetNickname() + " - " + name;
+    }
+    return name;
 }
 
 //======================================================================================//

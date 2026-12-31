@@ -46,7 +46,8 @@ if ($Stage -in 'libs', 'all') {
     # Graphics on (the GUI is mirrored to the page): exprparse and GLM build as usual; GLEW
     # comes with Emscripten; FLTK is built separately for the browser platform (below).
     cmake -S "$root/Libraries" -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release `
-        -DVSP_NO_GRAPHICS=OFF -DVSP_USE_SYSTEM_STEPCODE=OFF -DVSP_USE_SYSTEM_GLEW=ON -DVSP_USE_SYSTEM_FLTK=ON
+        -DVSP_NO_GRAPHICS=OFF -DVSP_USE_SYSTEM_STEPCODE=OFF -DVSP_USE_SYSTEM_GLEW=ON -DVSP_USE_SYSTEM_FLTK=ON `
+        -DVSP_ENABLE_OPENAXIS=OFF # the Rotatrix trackball's host client: no trackball in a browser
     if ($LASTEXITCODE -ne 0) { throw 'libraries: configure failed' }
     cmake --build $BuildDir
     if ($LASTEXITCODE -ne 0) { throw 'libraries: build failed' }
@@ -79,7 +80,7 @@ if ($Stage -in 'fltk', 'all') {
 if ($Stage -in 'vsp', 'all') {
     $libs = (Resolve-Path $BuildDir).Path -replace '\\', '/'
     cmake -S "$root/src" -B $VspBuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DVSP_LIBRARY_PATH=$libs" `
-        -DVSP_NO_GRAPHICS=OFF "-DFLTK_INSTALL_DIR=$libs/FLTK-prefix" `
+        -DVSP_NO_GRAPHICS=OFF "-DFLTK_INSTALL_DIR=$libs/FLTK-prefix" -DVSP_ENABLE_OPENAXIS=OFF `
         -DVSP_NO_API_WRAPPERS=ON -DVSP_NO_VSPAERO=OFF -DVSP_NO_VSPAERO_OPT=ON -DVSP_NO_HELP=ON -DVSP_NO_DOC=ON `
         -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON @launcher # VSPAERO single-threaded (Emscripten's OpenMP pulls in debug libraries)
     if ($LASTEXITCODE -ne 0) { throw 'OpenVSP: configure failed' }

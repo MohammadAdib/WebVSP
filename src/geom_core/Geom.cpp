@@ -109,8 +109,11 @@ GeomBase::GeomBase( Vehicle* vehicle_ptr )
 
     m_XFormDirty = true;
     m_SurfDirty = true;
+    m_PostSurfDirty = true;
     m_TessDirty = true;
     m_HighlightDirty = true;
+    m_MarkerDirty = true;
+    m_UpdateMarker = false;
     m_FeaDirty = true;
     m_AppearanceDirty = true;
     m_UpdateAppearance = false;
@@ -140,6 +143,7 @@ GeomBase::~GeomBase()
 // Surf - everything else (requires re-lofting m_MainSurfVec)
 // Tess - tessellation resolution (requires re-tessellation)
 // Highlight - active section highlighting
+// PostSurf - placing the finished surfaces again (set by subclasses, e.g. moving propeller blades)
 //
 // This works in conjunction with strategic caching.  m_MainSurfVec, m_SurfVec, m_MainTessVec, m_TessVec are all
 // cached to allow minimal updates according to the classified dirty flags.
@@ -672,11 +676,12 @@ xmlNodePtr GeomBase::DecodeXml( xmlNodePtr & node )
         xmlNodePtr cl_node = XmlUtil::GetNode( geombase_node, "Child_List", 0 );
         if ( cl_node )
         {
-            int num_children = XmlUtil::GetNumNames( cl_node, "Child" );
+            vector< xmlNodePtr > child_nodes = XmlUtil::GetNodes( cl_node, "Child" );
+            int num_children = ( int )child_nodes.size();
 
             for ( int i = 0 ; i < num_children ; i++ )
             {
-                xmlNodePtr n = XmlUtil::GetNode( cl_node, "Child", i );
+                xmlNodePtr n = child_nodes[i];
                 string child = IDMgr.RemapCopiedID( XmlUtil::FindString( n, "ID", string() ) );
                 if ( !child.empty() )
                 {
@@ -690,11 +695,12 @@ xmlNodePtr GeomBase::DecodeXml( xmlNodePtr & node )
         xmlNodePtr scl_node = XmlUtil::GetNode( geombase_node, "Step_Child_List", 0 );
         if ( scl_node )
         {
-            int num_stepchildren = XmlUtil::GetNumNames( scl_node, "Step_Child" );
+            vector< xmlNodePtr > step_child_nodes = XmlUtil::GetNodes( scl_node, "Step_Child" );
+            int num_stepchildren = ( int )step_child_nodes.size();
 
             for ( int i = 0 ; i < num_stepchildren ; i++ )
             {
-                xmlNodePtr n = XmlUtil::GetNode( scl_node, "Step_Child", i );
+                xmlNodePtr n = step_child_nodes[i];
                 string child = IDMgr.RemapCopiedID( XmlUtil::FindString( n, "ID", string() ) );
                 if ( !child.empty() )
                 {
@@ -1534,6 +1540,13 @@ void Geom::Scale()
     ApplyScale( currentScale );
     ScaleCommonSubComponents( currentScale );
 
+    m_CapUMinLengthDim.Set( m_CapUMinLengthDim() * currentScale );
+    m_CapUMinOffsetDim.Set( m_CapUMinOffsetDim() * currentScale );
+    m_CapUMaxLengthDim.Set( m_CapUMaxLengthDim() * currentScale );
+    m_CapUMaxOffsetDim.Set( m_CapUMaxOffsetDim() * currentScale );
+    m_CapUMinRadiusDim.Set( m_CapUMinRadiusDim() * currentScale );
+    m_CapUMaxRadiusDim.Set( m_CapUMaxRadiusDim() * currentScale );
+
     m_LastScale = m_Scale();
 }
 
@@ -1670,8 +1683,11 @@ unsigned long Geom::s_ShapeRevs = 0;
 
 Geom::Geom( Vehicle* vehicle_ptr ) : GeomXForm( vehicle_ptr )
 {
+    m_GuiDraw.SetOwnerID( m_ID );
+
     m_UpdateBlock = false;
     m_UpdateStamp = 0;
+    m_CapUMinTipFound = false;
 
     m_Name = "Geom";
     m_Type.m_Type = GEOM_GEOM_TYPE;
@@ -1722,7 +1738,7 @@ Geom::Geom( Vehicle* vehicle_ptr ) : GeomXForm( vehicle_ptr )
     m_Density.SetDescript("Volumetric density (mass/len^3)");
     m_MassArea.Init( "Mass_Area", "Mass_Props", this, 1, 0.0, 1e12 );
     m_MassArea.SetDescript("Areal density (mass/len^2)");
-    m_MassPrior.Init( "Mass_Prior", "Mass_Props", this, 0, 0, 1e12 );
+    m_MassPrior.Init( "Mass_Prior", "Mass_Props", this, 0, 0, 1000 );
     m_MassPrior.SetDescript("Priority for volume overlap.  Highest priority wins.");
     m_ShellFlag.Init( "Shell_Flag", "Mass_Props", this, false, 0, 1 );
     m_ShellFlag.SetDescript("Flag to turn on/off area-based mass contribution");
@@ -1744,6 +1760,7 @@ Geom::Geom( Vehicle* vehicle_ptr ) : GeomXForm( vehicle_ptr )
 
     // End Cap Options
     m_CapUMinOption.Init("CapUMinOption", "EndCap", this, NO_END_CAP, NO_END_CAP, NUM_END_CAP_OPTIONS-1);
+    m_CapUMinOption.SetAllowedVals( CapTypes( false ) );
     m_CapUMinOption.SetDescript("Type of End Cap on UMin end");
 
     m_CapUMinLength.Init( "CapUMinLength", "EndCap", this, 1, 0, 20 );
@@ -1754,11 +1771,34 @@ Geom::Geom( Vehicle* vehicle_ptr ) : GeomXForm( vehicle_ptr )
     m_CapUMinStrength.SetDescript( "Tangent strength of end cap" );
     m_CapUMinSweepFlag.Init( "CapUMinSweepFlag", "EndCap", this, 0, 0, 1 );
     m_CapUMinSweepFlag.SetDescript( "Flag to stretch end cap length for sweep" );
+    m_CapUMinRelFlag.Init( "CapUMinRelFlag", "EndCap", this, true, false, true );
+    m_CapUMinRelFlag.SetDescript( "The end cap length and offset are specified non-dimensionally or dimensionally" );
+    m_CapUMinLengthDim.Init( "CapUMinLengthDim", "EndCap", this, 1, 0, 1e12 );
+    m_CapUMinLengthDim.SetDescript( "Dimensional length of end cap" );
+    m_CapUMinOffsetDim.Init( "CapUMinOffsetDim", "EndCap", this, 0, -1e12, 1e12 );
+    m_CapUMinOffsetDim.SetDescript( "Dimensional offset of end cap" );
+    m_CapUMinRadius.Init( "CapUMinRadius", "EndCap", this, 0.25, 0, 20 );
+    m_CapUMinRadius.SetDescript( "Scaled radius of a cone, ogive or profile cap's sphere or a truncated cap's face" );
+    m_CapUMinRadiusDim.Init( "CapUMinRadiusDim", "EndCap", this, 0.25, 0, 1e12 );
+    m_CapUMinRadiusDim.SetDescript( "Dimensional radius of a cone, ogive or profile cap's sphere or a truncated cap's face" );
+    m_CapUMinOgiveAngle.Init( "CapUMinOgiveAngle", "EndCap", this, 0, -89, 89 );
+    m_CapUMinOgiveAngle.SetDescript( "Angle in degrees at which an ogive end cap leaves the end, towards its axis" );
+    m_CapUMinPowerExp.Init( "CapUMinPowerExp", "EndCap", this, 0.5, 0.05, 20.0 );
+    m_CapUMinPowerExp.SetDescript( "Exponent of a power law end cap's radius along its length" );
+    m_CapUMinHaackC.Init( "CapUMinHaackC", "EndCap", this, 0, 0, 2.0 / 3.0 );
+    m_CapUMinHaackC.SetDescript( "C of a Von Karman end cap's Haack series: 0 for Von Karman, 1/3 for LV-Haack" );
+    m_CapUMinTruncFlag.Init( "CapUMinTruncFlag", "EndCap", this, false, false, true );
+    m_CapUMinTruncFlag.SetDescript( "Flag to end a cone, ogive or profile end cap at a flat face of its radius" );
+    m_CapUMinShearFlag.Init( "CapUMinShearFlag", "EndCap", this, false, false, true );
+    m_CapUMinShearFlag.SetDescript( "Flag to offset a cone or ogive end cap by shearing it, as DATCOM cambers a body" );
+    m_CapUMinScaledFlag.Init( "CapUMinScaledFlag", "EndCap", this, false, false, true );
+    m_CapUMinScaledFlag.SetDescript( "Flag to build an end cap's rows as the end scaled, as DATCOM builds a nose" );
 
-    m_CapUMinTess.Init("CapUMinTess", "EndCap", this, 3, 2, 51);
+    m_CapUMinTess.Init("CapUMinTess", "EndCap", this, 3, 2, 1000);
     m_CapUMinTess.SetDescript("Number of tessellated curves on capped ends");
 
     m_CapUMaxOption.Init("CapUMaxOption", "EndCap", this, NO_END_CAP, NO_END_CAP, NUM_END_CAP_OPTIONS-1);
+    m_CapUMaxOption.SetAllowedVals( CapTypes( false ) );
     m_CapUMaxOption.SetDescript("Type of End Cap on UMax end");
 
     m_CapUMaxLength.Init( "CapUMaxLength", "EndCap", this, 1, 0, 20 );
@@ -1769,6 +1809,28 @@ Geom::Geom( Vehicle* vehicle_ptr ) : GeomXForm( vehicle_ptr )
     m_CapUMaxStrength.SetDescript( "Tangent strength of end cap" );
     m_CapUMaxSweepFlag.Init( "CapUMaxSweepFlag", "EndCap", this, 0, 0, 1 );
     m_CapUMaxSweepFlag.SetDescript( "Flag to stretch end cap length for sweep" );
+    m_CapUMaxRelFlag.Init( "CapUMaxRelFlag", "EndCap", this, true, false, true );
+    m_CapUMaxRelFlag.SetDescript( "The end cap length and offset are specified non-dimensionally or dimensionally" );
+    m_CapUMaxLengthDim.Init( "CapUMaxLengthDim", "EndCap", this, 1, 0, 1e12 );
+    m_CapUMaxLengthDim.SetDescript( "Dimensional length of end cap" );
+    m_CapUMaxOffsetDim.Init( "CapUMaxOffsetDim", "EndCap", this, 0, -1e12, 1e12 );
+    m_CapUMaxOffsetDim.SetDescript( "Dimensional offset of end cap" );
+    m_CapUMaxRadius.Init( "CapUMaxRadius", "EndCap", this, 0.25, 0, 20 );
+    m_CapUMaxRadius.SetDescript( "Scaled radius of a cone, ogive or profile cap's sphere or a truncated cap's face" );
+    m_CapUMaxRadiusDim.Init( "CapUMaxRadiusDim", "EndCap", this, 0.25, 0, 1e12 );
+    m_CapUMaxRadiusDim.SetDescript( "Dimensional radius of a cone, ogive or profile cap's sphere or a truncated cap's face" );
+    m_CapUMaxOgiveAngle.Init( "CapUMaxOgiveAngle", "EndCap", this, 0, -89, 89 );
+    m_CapUMaxOgiveAngle.SetDescript( "Angle in degrees at which an ogive end cap leaves the end, towards its axis" );
+    m_CapUMaxPowerExp.Init( "CapUMaxPowerExp", "EndCap", this, 0.5, 0.05, 20.0 );
+    m_CapUMaxPowerExp.SetDescript( "Exponent of a power law end cap's radius along its length" );
+    m_CapUMaxHaackC.Init( "CapUMaxHaackC", "EndCap", this, 0, 0, 2.0 / 3.0 );
+    m_CapUMaxHaackC.SetDescript( "C of a Von Karman end cap's Haack series: 0 for Von Karman, 1/3 for LV-Haack" );
+    m_CapUMaxTruncFlag.Init( "CapUMaxTruncFlag", "EndCap", this, false, false, true );
+    m_CapUMaxTruncFlag.SetDescript( "Flag to end a cone, ogive or profile end cap at a flat face of its radius" );
+    m_CapUMaxShearFlag.Init( "CapUMaxShearFlag", "EndCap", this, false, false, true );
+    m_CapUMaxShearFlag.SetDescript( "Flag to offset a cone or ogive end cap by shearing it, as DATCOM cambers a body" );
+    m_CapUMaxScaledFlag.Init( "CapUMaxScaledFlag", "EndCap", this, false, false, true );
+    m_CapUMaxScaledFlag.SetDescript( "Flag to build an end cap's rows as the end scaled, as DATCOM builds a nose" );
 
     // Parasite Drag Parms
     m_PercLam.Init("PercLam", "ParasiteDragProps", this, 0, 0, 100 );
@@ -2026,7 +2088,13 @@ void Geom::Update( bool fullupdate )
         UpdatePreTess();
     }
 
-    if ( m_XFormDirty || m_SurfDirty )
+    // The surface passes above do not run for m_PostSurfDirty alone, so this comes after them.
+    if ( m_SurfDirty || m_PostSurfDirty )
+    {
+        UpdatePostSurf();
+    }
+
+    if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty )
     {
         UpdateSymmAttach();  // Needs to happen for both XForm and Surf updates.
 
@@ -2042,7 +2110,7 @@ void Geom::Update( bool fullupdate )
 
     if ( fullupdate ) // Option to make FitModel and similar things faster.
     {
-        if ( m_XFormDirty || m_SurfDirty || m_SubSurfDirty ) // Everything except m_TessDirty
+        if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty || m_SubSurfDirty ) // Everything except m_TessDirty
         {
             for ( int i = 0 ; i < ( int )m_SubSurfVec.size() ; i++ )
             {
@@ -2050,7 +2118,7 @@ void Geom::Update( bool fullupdate )
             }
         }
 
-        if ( m_XFormDirty || m_SurfDirty ) // Everything except m_TessDirty
+        if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty ) // Everything except m_TessDirty
         {
             for ( int i = 0; i < (int)m_FeaStructVec.size(); i++ )
             {
@@ -2062,7 +2130,7 @@ void Geom::Update( bool fullupdate )
     if ( fullupdate )
     {
         // Tessellate MainSurfVec
-        if ( m_SurfDirty || m_TessDirty )
+        if ( m_SurfDirty || m_PostSurfDirty || m_TessDirty )
         {
             if ( m_GuiDraw.GetDisplayType() == DISPLAY_TYPE::DISPLAY_BEZIER )
             {
@@ -2075,7 +2143,7 @@ void Geom::Update( bool fullupdate )
         }
 
         // Copy Tessellation for symmetry and XForm
-        if ( m_XFormDirty || m_SurfDirty || m_TessDirty )
+        if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty || m_TessDirty )
         {
             if ( m_GuiDraw.GetDisplayType() == DISPLAY_TYPE::DISPLAY_BEZIER )
             {
@@ -2088,20 +2156,24 @@ void Geom::Update( bool fullupdate )
         }
     }
 
-    if ( m_XFormDirty || m_SurfDirty )
+    if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty )
     {
         UpdateBBox();  // Needs to happen for both XForm and Surf updates.
     }
 
     if ( fullupdate )
     {
-        if ( m_XFormDirty || m_SurfDirty || m_TessDirty )
+        if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty || m_TessDirty )
         {
             UpdateDrawObj();  // Needs to happen for both XForm and Surf updates.
             UpdateMarkerDrawObj();
         }
+        else if ( m_MarkerDirty )
+        {
+            UpdateMarkerDrawObj();
+        }
 
-        if ( m_XFormDirty || m_SurfDirty || m_HighlightDirty )
+        if ( m_XFormDirty || m_SurfDirty || m_PostSurfDirty || m_HighlightDirty )
         {
             UpdateHighlightDrawObj();
         }
@@ -2113,9 +2185,10 @@ void Geom::Update( bool fullupdate )
     m_XFormDirty = false;
 
     m_UpdateSurf = false;
-    if ( m_SurfDirty )
+    if ( m_SurfDirty || m_PostSurfDirty )
         m_UpdateSurf = true;
     m_SurfDirty = false;
+    m_PostSurfDirty = false;
 
     m_UpdateTess = false;
     if ( m_TessDirty )
@@ -2123,6 +2196,11 @@ void Geom::Update( bool fullupdate )
     m_TessDirty = false;
 
     m_HighlightDirty = false;
+
+    m_UpdateMarker = false;
+    if ( m_MarkerDirty )
+        m_UpdateMarker = true;
+    m_MarkerDirty = false;
 
     m_GlobalScaleDirty = false;
 
@@ -2206,7 +2284,7 @@ void Geom::UpdateSplitTesselate( const VspSurf &surf, bool capUMinSuccess, bool 
     surf.SplitTesselate( m_TessU(), m_TessW(), pnts, norms, m_CapUMinTess(), m_TessU() );
 }
 
-void Geom::UpdateEndCaps( int ncap )
+void Geom::UpdateEndCaps()
 {
     if ( m_CappingDone )
     {
@@ -2215,28 +2293,66 @@ void Geom::UpdateEndCaps( int ncap )
     m_CappingDone = true;
 
     unsigned int nmain = m_MainSurfVec.size();
-    if ( ncap < 0 || ncap > ( int )nmain )
-    {
-        ncap = nmain;
-    }
-    // Size the flags to the number of surfaces actually capped.  A caller that caps fewer than all
-    // main surfaces (e.g. a prop that caps one blade and then duplicates it) is responsible for
-    // extending these vectors to cover the copies.
-    m_CapUMinSuccess.resize( ncap );
-    m_CapUMaxSuccess.resize( ncap );
+    m_CapUMinSuccess.resize( nmain );
+    m_CapUMaxSuccess.resize( nmain );
 
-    // cycle through the first ncap vspsurfs, check if wing type then cap using new Code-Eli cap surface creator
-    for ( int i = 0; i < ncap; i++ )
-    {
-        m_CapUMinSuccess[i] = false;
-        m_CapUMaxSuccess[i] = false;
+    m_CapUMinTipFound = false;
 
-        vec3d ptoff;
-        // NOTE: These return a bool that is true if it modified the surface to create a cap
-        m_CapUMinSuccess[i] = m_MainSurfVec[i].CapUMin(m_CapUMinOption(), m_CapUMinLength(), m_CapUMinStrength(), m_CapUMinOffset(), ptoff, m_CapUMinSweepFlag());
-        m_CapUMaxSuccess[i] = m_MainSurfVec[i].CapUMax(m_CapUMaxOption(), m_CapUMaxLength(), m_CapUMaxStrength(), m_CapUMaxOffset(), ptoff, m_CapUMaxSweepFlag());
+    // cycle through all vspsurfs, check if wing type then cap using new Code-Eli cap surface creator
+    for ( int i = 0; i < nmain; i++ )
+    {
+        bool umin, umax;
+        CapSurf( m_MainSurfVec[i], umin, umax, i == 0 );
+        m_CapUMinSuccess[i] = umin;
+        m_CapUMaxSuccess[i] = umax;
     }
 
+    // A surface's camber moves it, caps and all.
+    for ( int i = 0; i < ( int )m_MainSurfVec.size(); i++ )
+    {
+        m_MainSurfVec[i].ApplyCamber();
+    }
+
+    UpdateCapParms();
+}
+
+// Cap one surface by the end cap parms.  Each flag is true where the surface was given a cap.  With setdims,
+// each end's dimensional cap length and offset are measured on surf as that end is capped, and the UMin cap's
+// tip is found there.
+void Geom::CapSurf( VspSurf & surf, bool & umin_success, bool & umax_success, bool setdims )
+{
+    vec3d ptoff;
+    if ( setdims )
+    {
+        UpdateCapDims( surf, false );
+
+        int tiptype = m_CapUMinOption();
+        if ( tiptype == NO_END_CAP )
+        {
+            tiptype = FLAT_END_CAP;
+        }
+        m_CapUMinTipFound = surf.CapTipPnt( false, tiptype, m_CapUMinLength(), m_CapUMinStrength(), m_CapUMinOffset(),
+                                            m_CapUMinSweepFlag(), m_CapUMinTipPnt );
+    }
+    umin_success = surf.CapUMin(m_CapUMinOption(), m_CapUMinLength(), m_CapUMinStrength(), m_CapUMinOffset(), ptoff, m_CapUMinSweepFlag(), m_CapUMinRadius(),
+                                Deg2Rad( m_CapUMinOgiveAngle() ), m_CapUMinPowerExp(),
+                                m_CapUMinHaackC(), m_CapUMinTruncFlag(), m_CapUMinShearFlag(),
+                                m_CapUMinScaledFlag() );
+
+    // An extended round cap splits the whole surface, so the other end is measured after it.
+    if ( setdims )
+    {
+        UpdateCapDims( surf, true );
+    }
+    umax_success = surf.CapUMax(m_CapUMaxOption(), m_CapUMaxLength(), m_CapUMaxStrength(), m_CapUMaxOffset(), ptoff, m_CapUMaxSweepFlag(), m_CapUMaxRadius(),
+                                Deg2Rad( m_CapUMaxOgiveAngle() ), m_CapUMaxPowerExp(),
+                                m_CapUMaxHaackC(), m_CapUMaxTruncFlag(), m_CapUMaxShearFlag(),
+                                m_CapUMaxScaledFlag() );
+}
+
+// Set the end cap parms each cap option fixes.
+void Geom::UpdateCapParms()
+{
     switch( m_CapUMinOption() ){
         case NO_END_CAP:
         case FLAT_END_CAP:
@@ -2293,6 +2409,135 @@ void Geom::UpdateEndCaps( int ncap )
         case ROUND_EXT_END_CAP_BOTH:
             m_CapUMaxStrength = 1.0;
             break;
+    }
+}
+
+// Every end cap type, with or without the cone, ogives and profile caps.
+vector < int > Geom::CapTypes( bool body )
+{
+    vector < int > types;
+    for ( int i = NO_END_CAP; i < NUM_END_CAP_OPTIONS; i++ )
+    {
+        if ( body || ( i != CONE_END_CAP && i != OGIVE_END_CAP && i != OGIVE_SURF_END_CAP && !ProfileCap( i ) ) )
+        {
+            types.push_back( i );
+        }
+    }
+    return types;
+}
+
+// Whether an end cap of type capType follows a profile from the end to its point with no offset.
+bool Geom::ProfileCap( int capType )
+{
+    return capType == POWER_LAW_END_CAP || capType == VON_KARMAN_END_CAP || capType == SEARS_HAACK_END_CAP;
+}
+
+// Set the non-dimensional sizes of the cap on the UMax or UMin end from their dimensional values, or the
+// reverse, as its Rel flag says.  The dimensional length is the greatest height of the cap's tip above where
+// it is with no length, across the end's forward direction, and the dimensional offset is the greatest
+// distance the offset moves it.  A cap type without a length leaves them all alone.
+void Geom::UpdateCapDims( const VspSurf &surf, bool umax )
+{
+    int captype = m_CapUMinOption();
+    bool nondim = m_CapUMinRelFlag();
+    double str = m_CapUMinStrength();
+    bool swflag = m_CapUMinSweepFlag();
+    Parm *len = &m_CapUMinLength;
+    Parm *off = &m_CapUMinOffset;
+    Parm *lendim = &m_CapUMinLengthDim;
+    Parm *offdim = &m_CapUMinOffsetDim;
+    Parm *rad = &m_CapUMinRadius;
+    Parm *raddim = &m_CapUMinRadiusDim;
+    if ( umax )
+    {
+        captype = m_CapUMaxOption();
+        nondim = m_CapUMaxRelFlag();
+        str = m_CapUMaxStrength();
+        swflag = m_CapUMaxSweepFlag();
+        len = &m_CapUMaxLength;
+        off = &m_CapUMaxOffset;
+        lendim = &m_CapUMaxLengthDim;
+        offdim = &m_CapUMaxOffsetDim;
+        rad = &m_CapUMaxRadius;
+        raddim = &m_CapUMaxRadiusDim;
+    }
+
+    double lenscale, offscale;
+    if ( !surf.CapScales( umax, captype, len->Get(), str, swflag, lenscale, offscale ) || !( lenscale > 0.0 ) )
+    {
+        return;
+    }
+
+    if ( !nondim )
+    {
+        // Both scales can depend on the length, so repeat until the length settles.
+        for ( int i = 0; i < 20; i++ )
+        {
+            double oldlen = len->Get();
+            len->Set( lendim->Get() / lenscale );
+
+            if ( std::abs( len->Get() - oldlen ) <= 1e-12 * len->Get() )
+            {
+                break;
+            }
+
+            if ( !surf.CapScales( umax, captype, len->Get(), str, swflag, lenscale, offscale ) || !( lenscale > 0.0 ) )
+            {
+                return;
+            }
+        }
+    }
+    lendim->Set( len->Get() * lenscale );
+
+    // A cone, ogive or profile cap's radius has the length's scale.
+    if ( !nondim )
+    {
+        rad->Set( raddim->Get() / lenscale );
+    }
+    raddim->Set( rad->Get() * lenscale );
+
+    if ( !( offscale > 0.0 ) )
+    {
+        return;
+    }
+
+    if ( !nondim )
+    {
+        off->Set( offdim->Get() / offscale );
+    }
+    offdim->Set( off->Get() * offscale );
+}
+
+void Geom::ShiftNoseToOrigin( bool xflag, bool yflag, bool zflag )
+{
+    m_NoseShift = vec3d();
+
+    if ( m_MainSurfVec.empty() || ( !xflag && !yflag && !zflag ) )
+    {
+        return;
+    }
+
+    vec3d tip = m_MainSurfVec[0].CompPnt01( 0, 0.25 );
+    if ( m_CapUMinTipFound )
+    {
+        tip = m_CapUMinTipPnt;
+    }
+    if ( xflag )
+    {
+        m_NoseShift.set_x( -tip.x() );
+    }
+    if ( yflag )
+    {
+        m_NoseShift.set_y( -tip.y() );
+    }
+    if ( zflag )
+    {
+        m_NoseShift.set_z( -tip.z() );
+    }
+
+    for ( int i = 0; i < ( int )m_MainSurfVec.size(); i++ )
+    {
+        m_MainSurfVec[i].Offset( m_NoseShift );
     }
 }
 
@@ -2560,6 +2805,11 @@ void Geom::UpdateChildren( bool fullupdate )
                 {
                     child->m_XFormDirty = true;
                 }
+                // A human's design eye point, which a super cone hangs off, moves with its surface.
+                else if ( m_UpdateSurf && Geom::CastTo< HumanVertRole >( this ) )
+                {
+                    child->m_XFormDirty = true;
+                }
             }
 
             // We provide a joint, children are force attached.
@@ -2654,6 +2904,11 @@ void Geom::UpdateStepChildren( bool fullupdate )
                 if ( m_UpdateTess )
                 {
                     child->m_TessDirty = true;
+                }
+                // A Clone draws the markers this Geom builds for it.
+                if ( m_UpdateMarker )
+                {
+                    child->m_MarkerDirty = true;
                 }
                 // Name, colours and subsurfaces are not Parms, so they are flagged explicitly.
                 if ( m_UpdateAppearance )
@@ -2786,20 +3041,26 @@ void Geom::UpdateFlags( )
 
     for( int i = 0; i < (int)m_MainSurfVec.size(); i++ )
     {
-        if ( m_MainSurfVec[i].GetSurfCfdType() == vsp::CFD_TRANSPARENT )
-        {
-            // Transparent surfaces (actuator disks) can't be negative
-            continue;
-        }
+        UpdateSurfFlags( m_MainSurfVec[i] );
+    }
+}
 
-        if ( m_MainSurfVec[i].GetSurfCfdType() == vsp::CFD_NORMAL && m_NegativeVolumeFlag.Get() )
-        {
-            m_MainSurfVec[i].SetSurfCfdType( vsp::CFD_NEGATIVE );
-        }
-        else if ( m_MainSurfVec[i].GetSurfCfdType() == vsp::CFD_NEGATIVE && !m_NegativeVolumeFlag.Get() )
-        {
-            m_MainSurfVec[i].SetSurfCfdType( vsp::CFD_NORMAL );
-        }
+// Make a surface negative or normal by the negative volume flag.
+void Geom::UpdateSurfFlags( VspSurf & surf )
+{
+    if ( surf.GetSurfCfdType() == vsp::CFD_TRANSPARENT )
+    {
+        // Transparent surfaces (actuator disks) can't be negative
+        return;
+    }
+
+    if ( surf.GetSurfCfdType() == vsp::CFD_NORMAL && m_NegativeVolumeFlag.Get() )
+    {
+        surf.SetSurfCfdType( vsp::CFD_NEGATIVE );
+    }
+    else if ( surf.GetSurfCfdType() == vsp::CFD_NEGATIVE && !m_NegativeVolumeFlag.Get() )
+    {
+        surf.SetSurfCfdType( vsp::CFD_NORMAL );
     }
 }
 
@@ -3428,9 +3689,10 @@ void Geom::UpdateDrawObj()
     m_PtMassCGDrawObj.m_GeomChanged = true;
     if ( m_PointMass() > 0.0 )
     {
-        for ( int j = 0; j < m_TransMatVec.size(); j++ )
+        vector < Matrix4d > tmv = GetCopyTransMatVec();
+        for ( int j = 0; j < tmv.size(); j++ )
         {
-            vec3d cg = m_TransMatVec[ j ].xform( vec3d( m_CGx(), m_CGy(), m_CGz() ) );
+            vec3d cg = tmv[ j ].xform( vec3d( m_CGx(), m_CGy(), m_CGz() ) );
             m_PtMassCGDrawObj.m_PntVec.push_back( cg );
         }
     }
@@ -3951,6 +4213,58 @@ void Geom::UpdateDegenGeomPreview()
     ApplySymm( m_MainDegenGeomPreviewVec, m_DegenGeomPreviewVec );
 }
 
+// The tessellation in Bezier display, patch by patch and row by row; the surface of the DegenGeom
+// preview in the degen displays, row by row, and none for a surface without a preview.  False if
+// isurf is out of range.
+bool Geom::GetDisplayTessPnts( int isurf, vector< vec3d > & pnts )
+{
+    pnts.clear();
+
+    if ( m_GuiDraw.GetDisplayType() == DISPLAY_TYPE::DISPLAY_BEZIER )
+    {
+        if ( isurf < 0 || isurf >= ( int )m_TessVec.size() )
+        {
+            return false;
+        }
+
+        const vector< vector< vector< vec3d > > > & patches = m_TessVec[ isurf ].m_pnts;
+        for ( int i = 0; i < ( int )patches.size(); i++ )
+        {
+            for ( int j = 0; j < ( int )patches[i].size(); j++ )
+            {
+                pnts.insert( pnts.end(), patches[i][j].begin(), patches[i][j].end() );
+            }
+        }
+        return true;
+    }
+
+    if ( isurf < 0 || isurf >= ( int )m_MainSurfIndxVec.size() )
+    {
+        return false;
+    }
+
+    // A preview with fewer main surfaces than the Geom holds their copies main by main, as ApplySymm
+    // makes them.
+    int idegen = isurf;
+    if ( m_DegenGeomPreviewVec.size() != m_MainSurfIndxVec.size() )
+    {
+        int ncopy = GetNumSymmCopies();
+        int imain = m_MainSurfIndxVec[ isurf ];
+        if ( ncopy < 1 || imain >= ( int )m_DegenGeomPreviewVec.size() / ncopy )
+        {
+            return true;
+        }
+        idegen = imain * ncopy + m_SurfCopyIndx[ isurf ];
+    }
+
+    const vector< vector< vec3d > > & rows = m_DegenGeomPreviewVec[ idegen ].getDegenSurf().x;
+    for ( int i = 0; i < ( int )rows.size(); i++ )
+    {
+        pnts.insert( pnts.end(), rows[i].begin(), rows[i].end() );
+    }
+    return true;
+}
+
 //==== Encode Data Into XML Data Struct ====//
 xmlNodePtr Geom::EncodeXml( xmlNodePtr & node )
 {
@@ -3981,6 +4295,12 @@ xmlNodePtr Geom::EncodeXml( xmlNodePtr & node )
         {
             for( int i = 0 ; i < ( int ) m_SubSurfVec.size() ; i++ )
             {
+                // One that is not listed is made again by its component's script, so it is not saved.
+                if ( !m_SubSurfVec[i]->GetListedFlag() )
+                {
+                    continue;
+                }
+
                 xmlNodePtr sub_node = xmlNewChild( subsurfs_node, nullptr, BAD_CAST "SubSurface", nullptr );
                 if ( sub_node )
                 {
@@ -4021,11 +4341,12 @@ xmlNodePtr Geom::DecodeXml( xmlNodePtr & node )
     {
         m_SetFlags = XmlUtil::ExtractVectorBoolNode( geom_node, "Set_List" );
 
-        int num_source = XmlUtil::GetNumNames( geom_node, "Source" );
+        vector< xmlNodePtr > src_nodes = XmlUtil::GetNodes( geom_node, "Source" );
+        int num_source = ( int )src_nodes.size();
 
         for ( int i = 0 ; i < num_source ; i++ )
         {
-            xmlNodePtr src_node = XmlUtil::GetNode( geom_node, "Source", i );
+            xmlNodePtr src_node = src_nodes[i];
             if ( src_node )
             {
                 int type = XmlUtil::FindInt( src_node, "Type", POINT_SOURCE );
@@ -4044,11 +4365,12 @@ xmlNodePtr Geom::DecodeXml( xmlNodePtr & node )
         xmlNodePtr subsurfs_node = XmlUtil::GetNode( geom_node, "SubSurfaces", 0 );
         if ( subsurfs_node )
         {
-            int num_ss = XmlUtil::GetNumNames( subsurfs_node, "SubSurface" );
+            vector< xmlNodePtr > ss_nodes = XmlUtil::GetNodes( subsurfs_node, "SubSurface" );
+            int num_ss = ( int )ss_nodes.size();
 
             for ( int ss = 0 ; ss < num_ss ; ss++ )
             {
-                xmlNodePtr ss_node = XmlUtil::GetNode( subsurfs_node, "SubSurface", ss );
+                xmlNodePtr ss_node = ss_nodes[ss];
                 if ( ss_node )
                 {
                     xmlNodePtr ss_info_node = XmlUtil::GetNode( ss_node, "SubSurfaceInfo", 0 );
@@ -4069,11 +4391,12 @@ xmlNodePtr Geom::DecodeXml( xmlNodePtr & node )
         xmlNodePtr structvecnode = XmlUtil::GetNode( geom_node, "FeaStructures", 0 );
         if ( structvecnode )
         {
-            int num_struct = XmlUtil::GetNumNames( structvecnode, "FeaStructureInfo" );
+            vector< xmlNodePtr > struct_nodes = XmlUtil::GetNodes( structvecnode, "FeaStructureInfo" );
+            int num_struct = ( int )struct_nodes.size();
 
             for ( int i = 0; i < num_struct; i++ )
             {
-                xmlNodePtr structnode = XmlUtil::GetNode( structvecnode, "FeaStructureInfo", i );
+                xmlNodePtr structnode = struct_nodes[i];
 
                 if ( structnode )
                 {
@@ -4304,20 +4627,22 @@ void Geom::ReadV2File( xmlNodePtr &root )
     }
 
     m_ChildIDVec.clear();
-    int numChildren =  XmlUtil::GetNumNames( root, "Children_PtrID" );
+    vector< xmlNodePtr > child_nodes = XmlUtil::GetNodes( root, "Children_PtrID" );
+    int numChildren = ( int )child_nodes.size();
     for (  i = 0 ; i < numChildren ; i++ )
     {
-        xmlNodePtr child_node = XmlUtil::GetNode( root, "Children_PtrID", i );
+        xmlNodePtr child_node = child_nodes[i];
         m_ChildIDVec.push_back( IDMgr.ForceRemapID( XmlUtil::ExtractString( child_node ) , 10 ) );
     }
 
     //==== Read CFD Mesh Sources ====//
     DelAllSources();
 
-    int numSources = XmlUtil::GetNumNames( root, "CFD_Mesh_Source" );
+    vector< xmlNodePtr > source_nodes = XmlUtil::GetNodes( root, "CFD_Mesh_Source" );
+    int numSources = ( int )source_nodes.size();
     for ( i = 0 ; i < numSources ; i++ )
     {
-        xmlNodePtr source_node = XmlUtil::GetNode( root, "CFD_Mesh_Source", i );
+        xmlNodePtr source_node = source_nodes[i];
         int type = XmlUtil::FindInt( source_node, "Type", -1 );
 
         BaseSource* src_ptr = CreateSource( type );
@@ -4370,10 +4695,11 @@ void Geom::ReadV2File( xmlNodePtr &root )
 
     partVec.clear();
 
-    int numParts = XmlUtil::GetNumNames( root, "Structure_Part" );
+    vector< xmlNodePtr > part_nodes = XmlUtil::GetNodes( root, "Structure_Part" );
+    int numParts = ( int )part_nodes.size();
     for ( i = 0 ; i < numParts ; i++ )
     {
-        xmlNodePtr part_node = XmlUtil::GetNode( root, "Structure_Part", i );
+        xmlNodePtr part_node = part_nodes[i];
 
         int type = XmlUtil::FindInt( part_node, "Type", -1 );
 
@@ -4836,7 +5162,7 @@ void Geom::CreateDegenGeom( VspSurf &surf, int isurf, DegenGeom &degenGeom, bool
     if ( m_CapUMinSuccess[ m_MainSurfIndxVec[isurf] ] )
     {
         int nskip = 1;
-        if ( m_CapUMinOption() >= ROUND_EXT_END_CAP_NONE )
+        if ( TessCapPatches() && m_CapUMinOption() >= ROUND_EXT_END_CAP_NONE )
         {
             nskip++;
         }
@@ -4846,9 +5172,17 @@ void Geom::CreateDegenGeom( VspSurf &surf, int isurf, DegenGeom &degenGeom, bool
     if ( m_CapUMaxSuccess[ m_MainSurfIndxVec[isurf] ] )
     {
         int nskip = 1;
-        if ( m_CapUMaxOption() >= ROUND_EXT_END_CAP_NONE )
+        if ( TessCapPatches() )
         {
-            nskip++;
+            if ( m_CapUMaxOption() >= ROUND_EXT_END_CAP_NONE )
+            {
+                nskip++;
+            }
+        }
+        else
+        {
+            // Sections are skipped by the original section they map to, and the cap is the last of those.
+            nskip = surf.GetNumSectU() - ( static_cast<int>( surf.GetUMapMax() ) - 1 );
         }
         surf.SetUSkipLast( nskip, true );
     }
@@ -5030,6 +5364,12 @@ vector < int > Geom::GetNonSurfaceTypeVec()
 // Or an optional method implemented by only non-surface types.
 bool Geom::isNonSurfaceType()
 {
+    // A Human, or a Clone of one, has surfaces when it is represented by them.
+    if ( GetBehaviorType() == HUMAN_GEOM_TYPE )
+    {
+        return GetNumMainSurfs() == 0;
+    }
+
     // Uses the behaviour type, so a Clone of a non-surface Geom counts.  The fallback below
     // catches a Clone not yet updated, whose surface vector is still empty.
     vector < int > nst = GetNonSurfaceTypeVec();
@@ -5789,6 +6129,18 @@ void Geom::WriteAirfoilFiles( FILE* meta_fid, const string &name, const string &
     double Vmax = GetMainWMax(0);
     double Vle = ( Vmin + Vmax ) * 0.5;
 
+    // The stations the wireframe draws, clustering included, between the end caps.
+    vector < double > utess, vtess;
+    GetUWTess( m_MainSurfVec[0], m_CapUMinSuccess[0], m_CapUMaxSuccess[0], false, utess, vtess );
+    vector < double > ustation;
+    for ( int k = 0; k < ( int ) utess.size(); k++ )
+    {
+        if ( utess[k] >= Umin - 1e-9 && utess[k] <= Umax + 1e-9 )
+        {
+            ustation.push_back( utess[k] );
+        }
+    }
+
     int foil_cnt = 0;
     int xsec_cnt = 0;
 
@@ -5824,6 +6176,12 @@ void Geom::WriteAirfoilFiles( FILE* meta_fid, const string &name, const string &
             }
 
             double u = sec_umin + ( j * ( sec_umax - sec_umin ) / ( utess_vec[i] - 1 ) );
+            double u_global = umin + ( i  * ustep ) + ( ustep * ( (double)j / ( utess_vec[i] - 1.0 ) ) ); // Get u value on main surface
+            if ( ( int ) ustation.size() == num_foil )
+            {
+                u = ( ustation[foil_cnt] - Umin ) / ( Umax - Umin );
+                u_global = ustation[foil_cnt] / m_MainSurfVec[0].GetUMax();
+            }
 
             bool xsec_flag = false;
             if ( j == 0 || j == utess_vec[i] - 1 )
@@ -5844,7 +6202,7 @@ void Geom::WriteAirfoilFiles( FILE* meta_fid, const string &name, const string &
                 fprintf( meta_fid, "XSecSurf ID, %s\n", xsecsurf_id.c_str() );
             }
 
-            double u_global = umin + ( i  * ustep ) + ( ustep * ( (double)j / ( utess_vec[i] - 1.0 ) ) ); // Get u value on main surface
+            u_global = std::clamp( u_global, 0.0, 1.0 );
 
             vec3d le_pnt = m_MainSurfVec[0].CompPnt01( u_global, ( Vle / Vmax ) );
             vec3d te_pnt = m_MainSurfVec[0].CompPnt01( u_global, ( Vmin / Vmax ) );
@@ -6403,16 +6761,6 @@ vector< TMesh* > Geom::CreateTMeshVec( const vector<VspSurf> &surf_vec, bool ski
     return TMeshVec;
 }
 
-void Geom::AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id )
-{
-    ParmContainer::AddLinkableParms( linkable_parm_vec );
-
-    for ( int i = 0 ; i < ( int )m_SubSurfVec.size() ; i++ )
-    {
-        m_SubSurfVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-}
-
 void Geom::HandFeaStructsTo( Geom* to )
 {
     if ( !to || to == this )
@@ -6468,10 +6816,11 @@ void Geom::ChangeID( const string &id )
     }
 
     ParmContainer::ChangeID( id );
+    m_GuiDraw.SetOwnerID( id );
 
-    // The component ID as well as the parent container: the mesher matches a subsurface to a
-    // surface by comparing that against this Geom's ID, so a Geom whose ID changes has to tell
-    // its subsurfaces both halves or they stop matching anything.
+    // The component ID: the mesher matches a subsurface to a surface by comparing that against
+    // this Geom's ID, so a Geom whose ID changes has to tell its subsurfaces or they stop matching
+    // anything.  Their parent container follows by itself.
     for ( int i = 0 ; i < ( int )m_SubSurfVec.size() ; i ++ )
     {
         m_SubSurfVec[i]->SetCompID( GetID() );
@@ -6588,7 +6937,6 @@ SubSurface* Geom::AddSubSurf( int type, int surfindex )
 
     if ( ssurf )
     {
-        ssurf->SetParentContainer( GetID() );
         ssurf->m_MainSurfIndx.Set( surfindex );
         AddSubSurf( ssurf );
     }
@@ -6659,6 +7007,8 @@ void Geom::ReorderSubSurf( const string & id, int action )
     SubSurfaceMgr.SetCurrSubSurfInd( new_index );
 
     m_SubSurfDirty = true;
+
+    SubSurfaceMgr.ReSuffixGroupNames( GetID() );
 }
 
 //==== Highlight Active Subsurface ====//
@@ -6811,6 +7161,15 @@ void Geom::DelCurrSource()
         }
     }
     m_MainSourceVec = tmpVec;
+    ReSuffixSourceGroupNames();
+}
+
+void Geom::ReSuffixSourceGroupNames()
+{
+    for ( int i = 0 ; i < ( int )m_MainSourceVec.size() ; i++ )
+    {
+        m_MainSourceVec[i]->SetGroupDisplaySuffix( i );
+    }
 }
 
 void Geom::UpdateSources()
@@ -7391,6 +7750,10 @@ void GeomXSec::UpdateDrawObj()
     // The shape's placement, so the flip goes innermost.
     relTrans.matMult( GetFlipMat().data() );
 
+    Matrix4d shift;
+    shift.translatev( m_NoseShift );
+    relTrans.matMult( shift.data() );
+
     unsigned int nxsec = m_XSecSurf.NumXSec();
     m_XSecDrawObj_vec.resize( nxsec, DrawObj() );
 
@@ -7419,6 +7782,10 @@ void GeomXSec::UpdateHighlightDrawObj()
 
     // The shape's placement, so the flip goes innermost.
     relTrans.matMult( GetFlipMat().data() );
+
+    Matrix4d shift;
+    shift.translatev( m_NoseShift );
+    relTrans.matMult( shift.data() );
 
     XSec* axs = m_XSecSurf.FindXSec( m_ActiveXSec() );
     if ( axs )
@@ -8088,7 +8455,7 @@ void GeomXSec::AddDefaultSourcesXSec( double base_len, double len_ref, int ixsec
                 psource->SetName( str );
                 psource->m_Len = 0.1 * base_len;
                 psource->m_Rad = 0.2 * len_ref;
-                psource->m_ULoc = ixsec / ( m_XSecSurf.NumXSec() - 1 );
+                psource->m_ULoc = ( double ) ixsec / ( ( double ) m_XSecSurf.NumXSec() - 1 );
                 psource->m_WLoc = 0.0;
                 psource->m_MainSurfIndx = 0;
                 AddCfdMeshSource( psource );
@@ -8165,6 +8532,24 @@ void GeomXSec::OffsetXSecs( double off )
     }
 }
 
+vector < int > GeomXSec::BodyCapTypes()
+{
+    vector < int > types;
+    types.push_back( NO_END_CAP );
+    types.push_back( FLAT_END_CAP );
+    types.push_back( ROUND_END_CAP );
+    types.push_back( EDGE_END_CAP );
+    types.push_back( SHARP_END_CAP );
+    types.push_back( POINT_END_CAP );
+    types.push_back( CONE_END_CAP );
+    types.push_back( OGIVE_END_CAP );
+    types.push_back( OGIVE_SURF_END_CAP );
+    types.push_back( POWER_LAW_END_CAP );
+    types.push_back( VON_KARMAN_END_CAP );
+    types.push_back( SEARS_HAACK_END_CAP );
+    return types;
+}
+
 int GeomXSec::ClearSkinning( const int & i_xs )
 {
     int ncleared = 0;
@@ -8184,6 +8569,115 @@ int GeomXSec::ClearSkinning( const int & i_xs )
     return ncleared;
 }
 
+void GeomXSec::CutXSec( int index )
+{
+    if ( index < FirstEditableXSec() || index >= m_XSecSurf.NumXSec() )
+    {
+        return;
+    }
+
+    m_XSecSurf.CutXSec( index );
+
+    // The section after the cut one takes its place.
+    XSecChanged( index );
+    Update();
+}
+
+void GeomXSec::CopyXSec( int index )
+{
+    if ( index < FirstEditableXSec() || index >= m_XSecSurf.NumXSec() )
+    {
+        return;
+    }
+
+    m_XSecSurf.CopyXSec( index );
+}
+
+void GeomXSec::PasteXSec( int index )
+{
+    if ( index < FirstEditableXSec() || index >= m_XSecSurf.NumXSec() )
+    {
+        return;
+    }
+
+    m_XSecSurf.PasteXSec( index );
+    XSecChanged( index );
+    Update();
+}
+
+void GeomXSec::InsertXSec( int index, int type )
+{
+    if ( index < FirstEditableXSec() || index > LastInsertAfterXSec() )
+    {
+        return;
+    }
+
+    m_XSecSurf.InsertXSec( type, index );
+
+    // The new section may be past the old last one.
+    ActiveSectParm().SetUpperLimit( m_XSecSurf.NumXSec() - 1 );
+    ActiveSectParm() = index + 1;
+
+    InitInsertedXSec( index + 1 );
+    XSecChanged( index + 1 );
+    Update();
+}
+
+void GeomXSec::CutActiveXSec()
+{
+    CutXSec( ActiveSectParm()() );
+}
+
+void GeomXSec::CopyActiveXSec()
+{
+    CopyXSec( ActiveSectParm()() );
+}
+
+void GeomXSec::PasteActiveXSec()
+{
+    PasteXSec( ActiveSectParm()() );
+}
+
+void GeomXSec::InsertActiveXSec()
+{
+    int index = ActiveSectParm()();
+    XSec* xs = m_XSecSurf.FindXSec( index );
+    if ( xs )
+    {
+        InsertXSec( index, xs->GetXSecCurve()->GetType() );
+    }
+}
+
+void GeomXSec::CopyXSecCurve( int index )
+{
+    m_XSecSurf.CopyXSecCurve( index );
+}
+
+void GeomXSec::PasteXSecCurve( int index )
+{
+    if ( index < 0 || index >= m_XSecSurf.NumXSec() )
+    {
+        return;
+    }
+
+    m_XSecSurf.PasteXSecCurve( index );
+    XSecChanged( index );
+    Update();
+}
+
+void GeomXSec::XSecChanged( int index )
+{
+    // A Stack section placed again marks the next one, so the sections after it follow.
+    XSec* xs = m_XSecSurf.FindXSec( index );
+    if ( xs )
+    {
+        xs->SetLateUpdateFlag( true );
+    }
+
+    // No Parm change reports a cut section or a swapped curve.
+    m_SurfDirty = true;
+}
+
 void GeomXSec::NormalizeFlaps()
 {
     int nflap = 0;
@@ -8194,16 +8688,16 @@ void GeomXSec::NormalizeFlaps()
 
     for ( int i = 0 ; i < nxsec ; i++ )
     {
-        WingSect* ws = dynamic_cast < WingSect* > ( m_XSecSurf.FindXSec( i ) );
-        if ( ws )
+        XSec* xs = m_XSecSurf.FindXSec( i );
+        if ( xs )
         {
-            XSecCurve* xsc = ws->GetXSecCurve();
+            XSecCurve* xsc = xs->GetXSecCurve();
             if ( xsc )
             {
                 string width_id = xsc->GetWidthParmID();
                 Parm* width_parm = ParmMgr.FindParm( width_id );
 
-                double w = ws->m_TipChord();
+                double w = xsc->GetWidth();
 
                 if ( width_parm && xsc->m_TEFlapType() != vsp::FLAP_NONE )
                 {
@@ -8233,19 +8727,34 @@ void GeomXSec::NormalizeFlaps()
         flapxchord = round( flapxchord * fac ) / fac;
         double fac2 = 1000;
         arclen = round( arclen * fac2 ) / fac2;
+
+        // The flap and its arc fit within a side's parameter span.
+        if ( flapxchord > 0.95 )
+        {
+            flapxchord = 0.95;
+        }
+        double arcmax = 0.95 - flapxchord;
+        if ( arcmax < 0 )
+        {
+            arcmax = 0;
+        }
+        if ( arclen > arcmax )
+        {
+            arclen = arcmax;
+        }
     }
 
 
 
     for ( int i = 0 ; i < nxsec ; i++ )
     {
-        WingSect* ws = dynamic_cast < WingSect* > ( m_XSecSurf.FindXSec( i ) );
-        if ( ws )
+        XSec* xs = m_XSecSurf.FindXSec( i );
+        if ( xs )
         {
-            XSecCurve* xsc = ws->GetXSecCurve();
+            XSecCurve* xsc = xs->GetXSecCurve();
             if ( xsc )
             {
-                if ( nflap > 0 )
+                if ( nflap > 0 && flapxchord > 0 )
                 {
                     xsc->m_TEFlapFlag = true;
                     xsc->m_TEFlapT = flapxchord;

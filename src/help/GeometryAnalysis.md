@@ -9,6 +9,10 @@ Each analysis task is configured with the geometry or geometries required.  The 
 Set, Mode, or an individual component.  The secondary geometry (when required) can be either a Set, an individual
 component, or (in special cases) direct specification of a point or plane.
 
+Each run of a case stores what it computes as a Result that carries the case's name.  *Show Results*, or Analysis >
+Results..., opens the [Results Viewer](ResultsViewer.md), which can tell two cases of the same type apart and plot one
+case across its runs.
+
 Some of the analysis tasks require a specific type of geometry for the analysis.  For example, the Plane 2pt Angle
 analysis used to calculate the tail strike angle requires a 2pt Ground Plane Auxiliary Geometry for its secondary
 input.  These requirements are summarized in the following table.
@@ -28,7 +32,7 @@ input.  These requirements are summarized in the following table.
 | [Tipback Angle](#tipback-angle)                               | 2pt Ground Plane | N/A                                |
 | [Tipover Angle](#tipover-angle)                               | 2pt Ground Plane | N/A                                |
 | [Weight Distribution](#weight-distribution)                   | 3pt Ground Plane | N/A                                |
-| [Ground Maneuverability](#ground-manueverability)             | Any              | 3pt Ground Plane                   |
+| [Ground Maneuverability](#ground-maneuverability)             | Any              | 3pt Ground Plane                   |
 | [Composite Clearance Envelope](#composite-clearance-envelope) | Any              | 3pt Composite Clearance Envelope   |
 | [From Point Visibility](#from-point-visibility)               | Any              | XYZ, HumanGeom, or Geom            |
 | [Look At Visibility](#look-at-visibility)                     | Any              | N/A                                |
@@ -60,6 +64,29 @@ contributes through a per-volume density value assigned to each component.  Wher
 density value for the highest priority component is used.  Per-length density values are used to calculate the
 mass property contribution of Routing Geoms.  Any object can also include specified mass properties that
 will be included.
+
+## File Export
+
+Wetted Area and Volume, Planar Slice, Projected Area, and Mass Properties can write the same files as the
+CompGeom, Planar Slice, Projected Area, and Mass Properties screens.  The File Export group at the bottom of the
+analysis options has a toggle for each file, the name of the file, and a button to choose another name.  A file is
+written each time the analysis is evaluated with its toggle on.  Every toggle is off for a new analysis.
+
+| Geometry Analysis Type | File | Flag Parm           | File Type          | Default Suffix |
+|:-----------------------|:-----|:--------------------|:-------------------|:---------------|
+| Wetted Area and Volume | .txt | CompGeomTxtFileFlag | COMP_GEOM_TXT_TYPE | _CompGeom.txt  |
+| Wetted Area and Volume | .csv | CompGeomCsvFileFlag | COMP_GEOM_CSV_TYPE | _CompGeom.csv  |
+| Planar Slice           | .txt | SliceTxtFileFlag    | SLICE_TXT_TYPE     | _Slice.txt     |
+| Projected Area         | .csv | ProjAreaCsvFileFlag | PROJ_AREA_CSV_TYPE | _ProjArea.csv  |
+| Mass Properties        | .txt | MassPropTxtFileFlag | MASS_PROP_TXT_TYPE | _MassProps.txt |
+
+Until another name is chosen, a file is named after the model file and the analysis:  the model's file name
+without .vsp3, an underscore, the analysis name with spaces replaced by underscores, and the suffix above.  For
+example, an analysis named Wet Area in MyPlane.vsp3 writes MyPlane_Wet_Area_CompGeom.txt beside the model.  A
+chosen name is saved with the model relative to the model file.
+
+From the API, the toggles are Parms of the analysis in group InterferenceCase, and the file names are set and read
+with SetGeometryAnalysisFileName and GetGeometryAnalysisFileName using the file type above.
 
 ## External Interference
 
@@ -132,7 +159,7 @@ Calculate the fraction of the weight reacted by each contact point specified by 
 points and center of gravity envelope are specified by a 3pt Ground Plane auxiliary geometry.  No secondary geometry
 is required.
 
-## Ground Manueverability
+## Ground Maneuverability
 
 Calculate the largest arc swept by the primary geometry as well as the ground tracks of the landing gear contact points
 specified by the secondary geometry.  Before calculating a CompGeom type analysis is run on the primary

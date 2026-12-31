@@ -7,6 +7,8 @@
 //
 //////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 #include "XSecCurve.h"
@@ -115,7 +117,7 @@ XSecCurve::XSecCurve()
     m_LECapStrength.Init( "LE_Cap_Strength", "Cap", this, 0.5, 0, 1);
 
     m_TEFlapType.Init( "TE_Flap_Type", "Flap", this, FLAP_NONE, FLAP_NONE, FLAP_NUM_TYPES - 1 );
-    m_TEFlapAbsRel.Init( "TE_Trim_AbsRel", "Flap", this, REL, ABS, REL );
+    m_TEFlapAbsRel.Init( "TE_Flap_AbsRel", "Flap", this, REL, ABS, REL );
 
     m_TEFlapX.Init( "TE_Flap_X", "Flap", this, 0, 0, 1e12 );
     m_TEFlapX.SetDescript( "X length to lap trailing edge" );
@@ -164,8 +166,8 @@ XSecCurve::XSecCurve()
 
     m_ChevTopAmplitude.Init( "TopAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
     m_ChevBottomAmplitude.Init( "BottomAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
-    m_ChevRightAmplitude.Init( "LeftAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
-    m_ChevLeftAmplitude.Init( "RightAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
+    m_ChevRightAmplitude.Init( "RightAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
+    m_ChevLeftAmplitude.Init( "LeftAmplitude", "Chevron", this, 1.0, -1e12, 1e12 );
 
     m_ChevTopAngle.Init( "Top_Angle", "Chevron", this, 0.0, -360.0, 360.0 );
     m_ChevBottomAngle.Init( "Bottom_Angle", "Chevron", this, 0.0, -360.0, 360.0 );
@@ -550,6 +552,26 @@ xmlNodePtr XSecCurve::EncodeXml(  xmlNodePtr & node  )
 xmlNodePtr XSecCurve::DecodeXml( xmlNodePtr & node )
 {
     ParmContainer::DecodeXml( node );
+
+    //=========================================================================================//
+    // Work-around for buggy files: files written before the flap's Abs/Rel Parm was named
+    // TE_Flap_AbsRel store it as TE_Trim_AbsRel in the Flap group.
+    xmlNodePtr pc_node = XmlUtil::GetNode( node, "ParmContainer", 0 );
+    if ( pc_node )
+    {
+        xmlNodePtr flap_node = XmlUtil::GetNode( pc_node, "Flap", 0 );
+        if ( flap_node && !XmlUtil::GetNode( flap_node, "TE_Flap_AbsRel", 0 ) )
+        {
+            xmlNodePtr old_node = XmlUtil::GetNode( flap_node, "TE_Trim_AbsRel", 0 );
+            if ( old_node )
+            {
+                m_TEFlapAbsRel.DecodeXmlNode( old_node );
+            }
+        }
+    }
+    // End of work-around for buggy files.
+    //=========================================================================================//
+
     m_GroupName = XmlUtil::FindString( node, "GroupName", m_GroupName );
 
     xmlNodePtr xscrv_node = XmlUtil::GetNode( node, "XSecCurve", 0 );
@@ -573,6 +595,10 @@ void XSecCurve::CopyFrom( XSecCurve* from_crv )
     xmlNodePtr root = xmlNewNode( nullptr, ( const xmlChar * )"Vsp_Geometry" );
 
     from_crv->EncodeXml( root );
+
+    // Not pre-registered: this curve may be a live one, such as a closed Fuselage's last
+    // curve, and decoding keeps its own IDs.  Registering the source's IDs would give it new
+    // ones.
 
     // Decoding adds the source's attributes to whatever is here, so what is here goes first.
     DeleteAttributes();
@@ -692,7 +718,22 @@ double XSecCurve::EstimateFlapArcLen()
 
     const double tmid = ( tmin + tmax ) * 0.5;
 
-    const double s = m_TEFlapXChord();
+    // An absolute flap length sets X/C only once the flap is built, so convert it here the same way.
+    double s = m_TEFlapXChord();
+    if ( m_TEFlapAbsRel() == ABS )
+    {
+        double xflap = m_TEFlapX();
+        double div = GetWidth();
+        if ( m_UseFakeWidth )
+        {
+            div = GetFakeWidth();
+            xflap = m_TEFlapX() * GetWidth() / div;
+        }
+        if ( div != 0.0 )
+        {
+            s = xflap / div;
+        }
+    }
 
     const double tslow = tmin + TMAGIC + s * ( tmid - TMAGIC - ( tmin + TMAGIC ) );
     const double tsup = tmax - TMAGIC - s * ( tmax - TMAGIC - ( tmid + TMAGIC ) );
@@ -718,6 +759,60 @@ double XSecCurve::EstimateFlapArcLen()
     }
 
     return arclen;
+}
+
+// The points where a plain flap of chord xflap leaves each side of an airfoil curve, and its hinge,
+// yfrac of the way from the lower point to the upper.  False when a point is an end of its side, as
+// for a flap with no chord: there is no flap to deflect.
+static bool PlainFlapPoints( const piecewise_curve_type &clow, const piecewise_curve_type &cup, const vec3d &telow,
+                             const vec3d &teup, double xflap, double width, double yfrac, double tmin, double tmax,
+                             double umin, double umid, double umax, double &tslow, double &tsup,
+                             threed_point_type &plow, threed_point_type &pup, threed_point_type &phinge )
+{
+    double s = xflap / width;
+    double tslow0 = tmin + TMAGIC + s * ( umid - ( tmin + TMAGIC ) );
+    double tsup0 = tmax - TMAGIC - s * ( tmax - TMAGIC - umid );
+
+    tslow = tslow0;
+    tsup = tsup0;
+
+    threed_point_type ptelow, pteup;
+    telow.get_pnt( ptelow );
+    eli::geom::intersect::specified_distance( tslow, clow, ptelow, xflap, tslow0 );
+    tslow = clamp( tslow, umin, umid );
+
+    teup.get_pnt( pteup );
+    eli::geom::intersect::specified_distance( tsup, cup, pteup, xflap, tsup0 );
+    tsup = clamp( tsup, umid, umax );
+
+
+    plow = clow.f( tslow );
+    pup = cup.f( tsup );
+
+    phinge = plow + yfrac * ( pup - plow );
+
+    // The points nearest the hinge, unless one is an end of its side, as on a round section.
+    double tslowd = tslow;
+    double tsupd = tsup;
+    const double ttol = 1e-6;
+
+    eli::geom::intersect::minimum_distance( tslow, clow, phinge, tslow );
+    tslow = clamp( tslow, umin, umid );
+    if ( tslow < umin + ttol || tslow > umid - ttol )
+    {
+        tslow = tslowd;
+    }
+    plow = clow.f( tslow );
+
+    eli::geom::intersect::minimum_distance( tsup, cup, phinge, tsup );
+    tsup = clamp( tsup, umid, umax );
+    if ( tsup > umax - ttol || tsup < umid + ttol )
+    {
+        tsup = tsupd;
+    }
+    pup = cup.f( tsup );
+
+    return !( tslow < umin + ttol || tslow > umid - ttol || tsup > umax - ttol || tsup < umid + ttol );
 }
 
 void XSecCurve::DeflectTE( bool wingtype )
@@ -770,40 +865,15 @@ void XSecCurve::DeflectTE( bool wingtype )
     crv = crest;
     crv.split( cup, cteup, tmax - TMAGIC );
 
-    if ( m_TEFlapType() == FLAP_PLAIN )
+    double tslow = 0.0;
+    double tsup = 0.0;
+    threed_point_type plow, pup, phinge;
+    bool plain = m_TEFlapType() == FLAP_PLAIN &&
+                 PlainFlapPoints( clow, cup, telow, teup, xflap, GetWidth(), m_TEFlapYFrac(), tmin, tmax, umin, umid,
+                                  umax, tslow, tsup, plow, pup, phinge );
+
+    if ( plain )
     {
-        double s = xflap / GetWidth();
-        double tslow0 = tmin + TMAGIC + s * ( umid - ( tmin + TMAGIC ) );
-        double tsup0 = tmax - TMAGIC - s * ( tmax - TMAGIC - umid );
-
-        double tslow = tslow0;
-        double tsup = tsup0;
-
-        threed_point_type ptelow, pteup;
-        telow.get_pnt( ptelow );
-        eli::geom::intersect::specified_distance( tslow, clow, ptelow, xflap, tslow0 );
-        tslow = clamp( tslow, umin, umid );
-
-        teup.get_pnt( pteup );
-        eli::geom::intersect::specified_distance( tsup, cup, pteup, xflap, tsup0 );
-        tsup = clamp( tsup, umid, umax );
-
-
-        threed_point_type plow = clow.f( tslow );
-        threed_point_type pup = cup.f( tsup );
-
-        threed_point_type phinge = plow + m_TEFlapYFrac() * ( pup - plow );
-
-
-        eli::geom::intersect::minimum_distance( tslow, clow, phinge, tslow );
-        tslow = clamp( tslow, umin, umid );
-        plow = clow.f( tslow );
-
-        eli::geom::intersect::minimum_distance( tsup, cup, phinge, tsup );
-        tsup = clamp( tsup, umid, umax );
-        pup = cup.f( tsup );
-
-
         piecewise_curve_type clowrear, clowfwd, cupfwd, cuprear;
         clow.split( clowrear, clowfwd, tslow );
         cup.split( cupfwd, cuprear, tsup );
@@ -3281,7 +3351,11 @@ void FileXSec::UpdateCurve( bool updateParms )
         if ( i > 0 )
         {
             double ds = dist( scaled_file_pnts[i], scaled_file_pnts[i-1] );
-            if ( ds < 1e-8 )
+            if ( m_UnityFilePnts[i] == m_UnityFilePnts[i-1] )
+            {
+                ds = 0.0; // Repeated point, a corner.
+            }
+            else if ( ds < 1e-8 )
             {
                 ds = 1.0/npts;
             }
@@ -3298,7 +3372,11 @@ void FileXSec::UpdateCurve( bool updateParms )
             x = m_UnityFilePnts[i+1].x() * m_Width();
             y = m_UnityFilePnts[i+1].y() * m_Height();
             double ds = dist( scaled_file_pnts[i], vec3d( x + m_Width() / 2.0, y, 0.0 )  );
-            if ( ds < 1e-8 )
+            if ( m_UnityFilePnts[i+1] == m_UnityFilePnts[i] )
+            {
+                ds = 0.0; // Repeated point, a corner.
+            }
+            else if ( ds < 1e-8 )
             {
                 ds = 1.0/npts;
             }
@@ -3331,6 +3409,15 @@ void FileXSec::UpdateCurve( bool updateParms )
     for ( ; i < (int) arclen.size(); i++ )
     {
         arclen[i] = 3.0 + (arclen[i] - arcend3) * len4;
+    }
+
+    // The copies of a repeated point share one parameter.
+    for ( i = (int) arclen.size() - 1; i > 0; i-- )
+    {
+        if ( m_UnityFilePnts[i] == m_UnityFilePnts[i-1] )
+        {
+            arclen[i-1] = arclen[i];
+        }
     }
 
     m_Curve.InterpolatePCHIP( scaled_file_pnts, arclen, true );
@@ -3398,7 +3485,10 @@ bool FileXSec::ReadOldXSecFile( FILE* file_id )
     int num_pnts;
 
     rewind( file_id );
-    fgets( buff, 255, file_id );
+    if ( !fgets( buff, 255, file_id ) )
+    {
+        return false;
+    }
     line.assign( buff );
 
     //==== Check For Valid File Type ====//
@@ -3476,7 +3566,10 @@ bool FileXSec::ReadXSecFile( FILE* file_id )
     string line;
 
     rewind( file_id );
-    fgets( buff, 255, file_id );
+    if ( !fgets( buff, 255, file_id ) )
+    {
+        return false;
+    }
     line.assign( buff );
 
     //==== Check For Valid File Type ====//
@@ -3555,23 +3648,39 @@ bool FileXSec::SetPnts( vector< vec3d > & pnt_vec )
     int num_pnts = ( int )pnt_vec.size();
 
     //==== Find Height & Width ====//
-    double width = 1.0e-12;
-    double height = 1.0e-12;
+    double xmin = DBL_MAX;
+    double xmax = -DBL_MAX;
+    double ymin = DBL_MAX;
+    double ymax = -DBL_MAX;
     for ( int i = 0 ; i < num_pnts ; i++ )
     {
-        for ( int j = 0 ; j < num_pnts ; j++ )
+        if ( pnt_vec[i].x() < xmin )
         {
-            double w = std::abs( pnt_vec[i].x() - pnt_vec[j].x() );
-            if ( w > width )
-            {
-                width = w;
-            }
-            double h = std::abs( pnt_vec[i].y() - pnt_vec[j].y() );
-            if ( h > height )
-            {
-                height = h;
-            }
+            xmin = pnt_vec[i].x();
         }
+        if ( pnt_vec[i].x() > xmax )
+        {
+            xmax = pnt_vec[i].x();
+        }
+        if ( pnt_vec[i].y() < ymin )
+        {
+            ymin = pnt_vec[i].y();
+        }
+        if ( pnt_vec[i].y() > ymax )
+        {
+            ymax = pnt_vec[i].y();
+        }
+    }
+
+    double width = 1.0e-12;
+    double height = 1.0e-12;
+    if ( xmax - xmin > width )
+    {
+        width = xmax - xmin;
+    }
+    if ( ymax - ymin > height )
+    {
+        height = ymax - ymin;
     }
 
     //==== Scale Point By Height & Width ====//
@@ -3746,6 +3855,12 @@ EditCurveXSec::~EditCurveXSec()
         delete m_FixedUVec[i];
     }
     m_FixedUVec.clear();
+
+    for ( int i = 0; i < m_G0Vec.size(); i++ )
+    {
+        delete m_G0Vec[i];
+    }
+    m_G0Vec.clear();
 }
 
 void EditCurveXSec::ParmChanged( Parm* parm_ptr, int type )
@@ -3760,6 +3875,16 @@ void EditCurveXSec::ParmChanged( Parm* parm_ptr, int type )
             break;
         }
     }
+
+    for ( size_t i = 0; i < m_G0Vec.size(); i++ )
+    {
+        if ( parm_ptr == m_G0Vec[i] && m_G0Vec[i]->Get() )
+        {
+            m_NewG0Vec.push_back( parm_ptr );
+        }
+    }
+
+    m_ChangedParmVec.push_back( parm_ptr );
 
     if ( m_CurveType() == vsp::CEDIT )
     {
@@ -3827,6 +3952,217 @@ void EditCurveXSec::ParmChanged( Parm* parm_ptr, int type )
     }
 
     XSecCurve::ParmChanged( parm_ptr, type );
+}
+
+// The point tied to point indx by a G0 flag, before or after it, or -1.
+int EditCurveXSec::G0Twin( int indx )
+{
+    int n = (int)m_G0Vec.size();
+    if ( indx < 0 || indx >= n )
+    {
+        return -1;
+    }
+    if ( indx > 0 && m_G0Vec[indx - 1]->Get() )
+    {
+        return indx - 1;
+    }
+    if ( indx < n - 1 && m_G0Vec[indx]->Get() )
+    {
+        return indx + 1;
+    }
+    return -1;
+}
+
+// Sets the lead Parm to the tied Parm's value when only the tied one was set.
+static void TakeTiedVal( Parm* lead, Parm* tied, const vector < Parm* > & changed )
+{
+    bool tied_set = ( std::find( changed.begin(), changed.end(), tied ) != changed.end() );
+    bool lead_set = ( std::find( changed.begin(), changed.end(), lead ) != changed.end() );
+    if ( tied_set && !lead_set && tied->Get() != lead->Get() )
+    {
+        lead->Set( tied->Get() );
+    }
+}
+
+// A G0 flag ties the next point to its point, so the two are one corner of a Linear or
+// PCHIP curve.  The first point of an open curve, the last point, and a tied point tie
+// nothing.  A point and its tied point take the values of whichever of them was set
+// alone.  A newly set flag ties the next point when it is at the same X and Y; else,
+// when the point before is, the flag moves to that point.  Otherwise, and whenever the
+// next point is the last point, a copy of the point is put after it to be tied.
+void EditCurveXSec::EnforceG0()
+{
+    vector < Parm* > new_g0 = m_NewG0Vec;
+    m_NewG0Vec.clear();
+    vector < Parm* > changed = m_ChangedParmVec;
+
+    if ( m_CurveType() == vsp::CEDIT )
+    {
+        m_ChangedParmVec.clear();
+        return;
+    }
+
+    int n = (int)m_G0Vec.size();
+    for ( int i = 0; i < n; i++ )
+    {
+        // A point after a newly set flag is not tied when a copy will be put between them.
+        bool tied = ( i > 0 && m_G0Vec[i - 1]->Get() );
+        if ( tied && !G0Coincide( i - 1, i ) && std::find( new_g0.begin(), new_g0.end(), m_G0Vec[i - 1] ) != new_g0.end() )
+        {
+            tied = false;
+        }
+        if ( m_G0Vec[i]->Get() && ( ( i == 0 && !m_CloseFlag() ) || i >= n - 1 || tied ) )
+        {
+            m_G0Vec[i]->Set( false );
+        }
+    }
+
+    for ( int i = 0; i < n - 1; i++ )
+    {
+        if ( m_G0Vec[i]->Get() && std::find( new_g0.begin(), new_g0.end(), m_G0Vec[i] ) == new_g0.end() )
+        {
+            TakeTiedVal( m_UParmVec[i], m_UParmVec[i + 1], changed );
+            TakeTiedVal( m_XParmVec[i], m_XParmVec[i + 1], changed );
+            TakeTiedVal( m_YParmVec[i], m_YParmVec[i + 1], changed );
+            TakeTiedVal( m_ZParmVec[i], m_ZParmVec[i + 1], changed );
+            TakeTiedVal( m_RParmVec[i], m_RParmVec[i + 1], changed );
+        }
+    }
+
+    for ( int i = 0; i < n - 1; i++ )
+    {
+        bool is_new = ( std::find( new_g0.begin(), new_g0.end(), m_G0Vec[i] ) != new_g0.end() );
+        bool apart = !G0Coincide( i, i + 1 );
+        // The mirror sets the left side.
+        bool left = ( m_SymType() == SYM_RL && m_UParmVec[i]->Get() > 0.25 && m_UParmVec[i]->Get() < 0.75 );
+        bool prev_same = false;
+        if ( i > 0 && ( i > 1 || m_CloseFlag() ) && ( i < 2 || !m_G0Vec[i - 2]->Get() ) )
+        {
+            bool prev_left = ( m_SymType() == SYM_RL && m_UParmVec[i - 1]->Get() > 0.25 && m_UParmVec[i - 1]->Get() < 0.75 );
+            prev_same = ( !prev_left && G0Coincide( i - 1, i ) );
+        }
+        if ( m_G0Vec[i]->Get() && left && apart )
+        {
+            m_G0Vec[i]->Set( false );
+        }
+        else if ( m_G0Vec[i]->Get() && ( i + 1 == n - 1 || ( is_new && apart ) ) && is_new && prev_same )
+        {
+            m_G0Vec[i]->Set( false );
+            m_G0Vec[i - 1]->Set( true );
+            m_NewG0Vec.clear();
+        }
+        else if ( m_G0Vec[i]->Get() && ( i + 1 == n - 1 || ( is_new && apart ) ) )
+        {
+            InsertPtCopy( i );
+            m_NewG0Vec.clear();
+            n++;
+        }
+    }
+
+    for ( int i = 0; i < n - 1; i++ )
+    {
+        if ( m_G0Vec[i]->Get() )
+        {
+            TieG0Pt( i );
+        }
+    }
+
+    m_ChangedParmVec.clear();
+}
+
+// Whether points i and j are at the same X and Y.
+bool EditCurveXSec::G0Coincide( int i, int j )
+{
+    double tol = 1.0e-6;
+    return ( std::abs( m_XParmVec[i]->Get() - m_XParmVec[j]->Get() ) < tol &&
+             std::abs( m_YParmVec[i]->Get() - m_YParmVec[j]->Get() ) < tol );
+}
+
+// Puts a copy of point indx after it.  The point's Parms keep their IDs; the new Parms
+// are added at the end and the later points' values move down one.
+void EditCurveXSec::InsertPtCopy( int indx )
+{
+    AddPt();
+
+    int n = (int)m_UParmVec.size();
+    for ( int k = n - 1; k > indx + 1; k-- )
+    {
+        m_UParmVec[k]->Set( m_UParmVec[k - 1]->Get() );
+        m_XParmVec[k]->Set( m_XParmVec[k - 1]->Get() );
+        m_YParmVec[k]->Set( m_YParmVec[k - 1]->Get() );
+        m_ZParmVec[k]->Set( m_ZParmVec[k - 1]->Get() );
+        m_RParmVec[k]->Set( m_RParmVec[k - 1]->Get() );
+        m_EnforceG1Vec[k]->Set( m_EnforceG1Vec[k - 1]->Get() );
+        m_FixedUVec[k]->Set( m_FixedUVec[k - 1]->Get() );
+        m_G0Vec[k]->Set( m_G0Vec[k - 1]->Get() );
+    }
+
+    int k = indx + 1;
+    m_UParmVec[k]->Set( m_UParmVec[indx]->Get() );
+    m_XParmVec[k]->Set( m_XParmVec[indx]->Get() );
+    m_YParmVec[k]->Set( m_YParmVec[indx]->Get() );
+    m_ZParmVec[k]->Set( m_ZParmVec[indx]->Get() );
+    m_RParmVec[k]->Set( m_RParmVec[indx]->Get() );
+    m_EnforceG1Vec[k]->Set( false );
+    m_FixedUVec[k]->Set( m_FixedUVec[indx]->Get() );
+    m_G0Vec[k]->Set( false );
+
+    RenameParms();
+
+    if ( m_SelectPntID > indx )
+    {
+        m_SelectPntID++;
+    }
+}
+
+// Moves the point tied to point indx onto it.
+void EditCurveXSec::TieG0Pt( int indx )
+{
+    Parm* up = m_UParmVec[indx + 1];
+    up->SetLowerLimit( 0.0 );
+    up->SetUpperLimit( 1.0 );
+    up->Set( m_UParmVec[indx]->Get() );
+    m_XParmVec[indx + 1]->Set( m_XParmVec[indx]->Get() );
+    m_YParmVec[indx + 1]->Set( m_YParmVec[indx]->Get() );
+    m_ZParmVec[indx + 1]->Set( m_ZParmVec[indx]->Get() );
+    m_RParmVec[indx + 1]->Set( m_RParmVec[indx]->Get() );
+}
+
+void EditCurveXSec::UpdateG0Parms()
+{
+    int n = (int)m_G0Vec.size();
+    for ( int i = 0; i < n; i++ )
+    {
+        BoolParm* bp = m_G0Vec[i];
+        if ( m_CurveType() == vsp::CEDIT || ( i == 0 && !m_CloseFlag() ) || i == n - 1 || ( i > 0 && m_G0Vec[i - 1]->Get() ) )
+        {
+            bp->Set( false );
+            bp->Deactivate();
+        }
+        else if ( m_SymType() == SYM_RL && m_UParmVec[i]->Get() > 0.25 && m_UParmVec[i]->Get() < 0.75 )
+        {
+            // The mirror sets the left side.
+            bp->Deactivate();
+        }
+        else
+        {
+            bp->Activate();
+        }
+    }
+
+    // A tied point takes its point's inputs.
+    for ( int i = 1; i < n; i++ )
+    {
+        if ( m_G0Vec[i - 1]->Get() )
+        {
+            m_UParmVec[i]->Deactivate();
+            m_XParmVec[i]->Deactivate();
+            m_YParmVec[i]->Deactivate();
+            m_ZParmVec[i]->Deactivate();
+            m_RParmVec[i]->Deactivate();
+            m_FixedUVec[i]->Deactivate();
+        }
+    }
 }
 
 xmlNodePtr EditCurveXSec::EncodeXml( xmlNodePtr & node )
@@ -4002,7 +4338,8 @@ void EditCurveXSec::InitShape()
     SetPntVecs( u_vec, ctrl_pnts_x, ctrl_pnts_y, ctrl_pnts_z, r_vec ); // initialize all
 }
 
-void EditCurveXSec::AddPt( double default_u, double default_x, double default_y, double default_z, double default_r, bool default_g1, bool default_fix_u )
+void EditCurveXSec::AddPt( double default_u, double default_x, double default_y, double default_z, double default_r, bool default_g1, bool default_fix_u,
+                           bool default_g0 )
 {
     Parm* p = ParmMgr.CreateParm( vsp::PARM_DOUBLE_TYPE );
     if ( p )
@@ -4080,6 +4417,17 @@ void EditCurveXSec::AddPt( double default_u, double default_x, double default_y,
         bp->SetDescript( "Fixed U Flag" );
         m_FixedUVec.push_back( bp );
     }
+
+    bp = dynamic_cast<BoolParm*>( ParmMgr.CreateParm( vsp::PARM_BOOL_TYPE ) );
+    if ( bp )
+    {
+        int i = (int)m_G0Vec.size();
+        char str[15];
+        snprintf( str, sizeof( str ),  "G0_%d", i );
+        bp->Init( string( str ), m_GroupName, this, default_g0, false, true );
+        bp->SetDescript( "Ties the next point to this one, a corner" );
+        m_G0Vec.push_back( bp );
+    }
 }
 
 //==== Update Geometry ====//
@@ -4092,6 +4440,8 @@ void EditCurveXSec::UpdateCurve( bool updateParms )
 
     ClearPtOrder();
 
+    EnforceG0();
+
     EnforcePtOrder();
 
     EnforceG1();
@@ -4103,6 +4453,8 @@ void EditCurveXSec::UpdateCurve( bool updateParms )
     EnforceClosure();
 
     UpdateG1Parms();
+
+    UpdateG0Parms();
 
     vector < double > t_vec = GetTVec(); // Set control point parameter values (0-4), but show the user (0-1)
 
@@ -4142,9 +4494,25 @@ void EditCurveXSec::RoundCorners()
 
     if( m_CurveType() == vsp::LINEAR )
     {
-        for ( int i = r_vec.size() - 2; i >= 0; i-- ) // Loop backwards to preserve indexing.
+        // A repeated point adds no joint, so the joints after it are numbered one less.
+        int n = (int)r_vec.size();
+        vector < int > joint( n, 0 );
+        for ( int i = 1; i < n; i++ )
         {
-            m_Curve.RoundJoint( r_vec[i], i );
+            joint[i] = joint[i - 1] + 1;
+            if ( m_UParmVec[i]->Get() == m_UParmVec[i - 1]->Get() && m_XParmVec[i]->Get() == m_XParmVec[i - 1]->Get() &&
+                 m_YParmVec[i]->Get() == m_YParmVec[i - 1]->Get() && m_ZParmVec[i]->Get() == m_ZParmVec[i - 1]->Get() )
+            {
+                joint[i] = joint[i - 1];
+            }
+        }
+
+        for ( int i = n - 2; i >= 0; i-- ) // Loop backwards to preserve indexing.
+        {
+            if ( i == 0 || joint[i - 1] != joint[i] ) // The first of a repeated point's copies
+            {
+                m_Curve.RoundJoint( r_vec[i], joint[i] );
+            }
         }
     }
     else if( m_CurveType() == vsp::CEDIT )
@@ -4344,14 +4712,23 @@ void EditCurveXSec::EnforcePtOrder( double rfirst, double rlast )
     }
     else  // LINEAR or PCHIP
     {
+        // A point tied by a G0 flag to the one before it shares that point's U limits.
+        int n = (int)m_UParmVec.size();
         Parm* pprev = nullptr;
-        for ( int j = 0; j < m_UParmVec.size(); j++ )
+        for ( int j = 0; j < n; j++ )
         {
             Parm* p = m_UParmVec[j];
+            bool tied = ( j > 0 && m_G0Vec[j - 1]->Get() );
+
             Parm* pnxt = nullptr;
-            if ( j < m_UParmVec.size() - 1 )
+            int jnxt = j + 1;
+            while ( jnxt < n && m_G0Vec[jnxt - 1]->Get() )
             {
-                pnxt = m_UParmVec[j + 1];
+                jnxt++;
+            }
+            if ( jnxt < n )
+            {
+                pnxt = m_UParmVec[jnxt];
             }
             if ( p )
             {
@@ -4363,7 +4740,7 @@ void EditCurveXSec::EnforcePtOrder( double rfirst, double rlast )
                     p->SetUpperLimit( rfirst );
                     m_FixedUVec[j]->Deactivate();
                 }
-                else if ( j == m_UParmVec.size() - 1 )
+                else if ( j == n - 1 )
                 {
                     p->Set( rlast );
                     p->Deactivate();
@@ -4371,15 +4748,21 @@ void EditCurveXSec::EnforcePtOrder( double rfirst, double rlast )
                     p->SetLowerLimit( rlast );
                     m_FixedUVec[j]->Deactivate();
                 }
+                else if ( tied && pprev )
+                {
+                    p->SetLowerLimit( pprev->GetLowerLimit() );
+                    p->SetUpperLimit( pprev->GetUpperLimit() );
+                    p->Deactivate();
+                }
                 else
                 {
                     if ( pprev )
                     {
-                        p->SetLowerLimit( pprev->Get() + offset );
+                        p->SetLowerLimit( pprev->Get() );
                     }
                     if ( pnxt )
                     {
-                        p->SetUpperLimit( pnxt->Get() - offset );
+                        p->SetUpperLimit( pnxt->Get() );
                     }
                 }
             }
@@ -4503,8 +4886,8 @@ void EditCurveXSec::EnforceSymmetry()
             }
         }
 
-        // Sort T vec and reorder X, Y, Z, R, G1, and Fixed U simultaneously
-        // double[6] is {x, y, z, r, g1, fixed_u} to keep everything together when sorting
+        // Sort T vec and reorder X, Y, Z, R, G1, Fixed U, and G0 simultaneously
+        // double[7] is {x, y, z, r, g1, fixed_u, g0} to keep everything together when sorting
         vector < pair < double, vector < double > > > sort_vec;
 
         // Force T of 1.0 and 3.0 on the Y axis
@@ -4519,7 +4902,7 @@ void EditCurveXSec::EnforceSymmetry()
                     {
                         vector < double > pnt_vec = { 0.0, ( m_YParmVec[i]->Get() + m_YParmVec[i + 1]->Get() ) / 2.0,
                                                            ( m_ZParmVec[i]->Get() + m_ZParmVec[i + 1]->Get() ) / 2.0,
-                                                           ( m_RParmVec[i]->Get() + m_RParmVec[i + 1]->Get() ) / 2.0, false, false };
+                                                           ( m_RParmVec[i]->Get() + m_RParmVec[i + 1]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( top_u, pnt_vec ) );
                         break;
                     }
@@ -4534,7 +4917,7 @@ void EditCurveXSec::EnforceSymmetry()
                     {
                         vector < double > pnt_vec = { 0.0, ( m_YParmVec[i]->Get() + m_YParmVec[i + 1]->Get() ) / 2.0,
                                                            ( m_ZParmVec[i]->Get() + m_ZParmVec[i + 1]->Get() ) / 2.0,
-                                                           ( m_RParmVec[i]->Get() + m_RParmVec[i + 1]->Get() ) / 2.0, false, false };
+                                                           ( m_RParmVec[i]->Get() + m_RParmVec[i + 1]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( bottom_u, pnt_vec ) );
                         break;
                     }
@@ -4566,13 +4949,13 @@ void EditCurveXSec::EnforceSymmetry()
                         // Add point on Y axis
                         vector < double > pnt_vec = { 0.0, ( m_YParmVec[istart]->Get() + m_YParmVec[iend]->Get() ) / 2.0,
                                                            ( m_ZParmVec[istart]->Get() + m_ZParmVec[iend]->Get() ) / 2.0,
-                                                           ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false };
+                                                           ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( top_u, pnt_vec ) );
 
                         // Add intermediate control point
                         pnt_vec = { 0.1 * m_Width(), ( m_YParmVec[istart]->Get() + m_YParmVec[iend]->Get() ) / 2.0,
                                                      ( m_ZParmVec[istart]->Get() + m_ZParmVec[iend]->Get() ) / 2.0,
-                                                     ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false };
+                                                     ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( top_u + dt / 3.0, pnt_vec ) );
                         
                         break;
@@ -4600,13 +4983,13 @@ void EditCurveXSec::EnforceSymmetry()
                         // Add point on Y axis
                         vector < double > pnt_vec = { 0.0, ( m_YParmVec[istart]->Get() + m_YParmVec[iend]->Get() ) / 2.0,
                                                            ( m_ZParmVec[istart]->Get() + m_ZParmVec[iend]->Get() ) / 2.0,
-                                                           ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false };
+                                                           ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( bottom_u, pnt_vec ) );
 
                         // Add intermediate control point
                         pnt_vec = { 0.1 * m_Width(), ( m_YParmVec[istart]->Get() + m_YParmVec[iend]->Get() ) / 2.0,
                                                      ( m_ZParmVec[istart]->Get() + m_ZParmVec[iend]->Get() ) / 2.0,
-                                                     ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false };
+                                                     ( m_RParmVec[istart]->Get() + m_RParmVec[iend]->Get() ) / 2.0, false, false, false };
                         sort_vec.push_back( make_pair( bottom_u - dt / 3.0, pnt_vec ) );
 
                         break;
@@ -4618,15 +5001,15 @@ void EditCurveXSec::EnforceSymmetry()
         if ( m_CurveType() == vsp::CEDIT )
         {
             // Include last two points
-            vector < double > pnt_vec = { m_XParmVec[m_UParmVec.size() - 1]->Get(), m_YParmVec[m_UParmVec.size() - 1]->Get(), m_ZParmVec[m_UParmVec.size() - 1]->Get(), m_RParmVec[m_UParmVec.size() - 1]->Get(), (double)m_EnforceG1Vec[m_UParmVec.size() - 1]->Get(), (double)m_FixedUVec[m_UParmVec.size() - 1]->Get() };
+            vector < double > pnt_vec = { m_XParmVec[m_UParmVec.size() - 1]->Get(), m_YParmVec[m_UParmVec.size() - 1]->Get(), m_ZParmVec[m_UParmVec.size() - 1]->Get(), m_RParmVec[m_UParmVec.size() - 1]->Get(), (double)m_EnforceG1Vec[m_UParmVec.size() - 1]->Get(), (double)m_FixedUVec[m_UParmVec.size() - 1]->Get(), (double)m_G0Vec[m_UParmVec.size() - 1]->Get() };
             sort_vec.push_back( make_pair( m_UParmVec[m_UParmVec.size() - 1]->Get(), pnt_vec ) );
-            pnt_vec = { m_XParmVec[m_UParmVec.size() - 2]->Get(), m_YParmVec[m_UParmVec.size() - 2]->Get(), m_ZParmVec[m_UParmVec.size() - 2]->Get(), m_RParmVec[m_UParmVec.size() - 2]->Get(), (double)m_EnforceG1Vec[m_UParmVec.size() - 2]->Get(), (double)m_FixedUVec[m_UParmVec.size() - 2]->Get() };
+            pnt_vec = { m_XParmVec[m_UParmVec.size() - 2]->Get(), m_YParmVec[m_UParmVec.size() - 2]->Get(), m_ZParmVec[m_UParmVec.size() - 2]->Get(), m_RParmVec[m_UParmVec.size() - 2]->Get(), (double)m_EnforceG1Vec[m_UParmVec.size() - 2]->Get(), (double)m_FixedUVec[m_UParmVec.size() - 2]->Get(), (double)m_G0Vec[m_UParmVec.size() - 2]->Get() };
             sort_vec.push_back( make_pair( m_UParmVec[m_UParmVec.size() - 2]->Get(), pnt_vec ) );
 
             // Include first two points
-            pnt_vec = { m_XParmVec[0]->Get(), m_YParmVec[0]->Get(), m_ZParmVec[0]->Get(), m_RParmVec[0]->Get(), (double)m_EnforceG1Vec[0]->Get(), (double)m_FixedUVec[0]->Get() };
+            pnt_vec = { m_XParmVec[0]->Get(), m_YParmVec[0]->Get(), m_ZParmVec[0]->Get(), m_RParmVec[0]->Get(), (double)m_EnforceG1Vec[0]->Get(), (double)m_FixedUVec[0]->Get(), (double)m_G0Vec[0]->Get() };
             sort_vec.push_back( make_pair( m_UParmVec[0]->Get(), pnt_vec ) );
-            pnt_vec = { m_XParmVec[1]->Get(), m_YParmVec[1]->Get(), m_ZParmVec[1]->Get(), m_RParmVec[1]->Get(), (double)m_EnforceG1Vec[1]->Get(), (double)m_FixedUVec[1]->Get() };
+            pnt_vec = { m_XParmVec[1]->Get(), m_YParmVec[1]->Get(), m_ZParmVec[1]->Get(), m_RParmVec[1]->Get(), (double)m_EnforceG1Vec[1]->Get(), (double)m_FixedUVec[1]->Get(), (double)m_G0Vec[1]->Get() };
             sort_vec.push_back( make_pair( m_UParmVec[1]->Get(), pnt_vec ) );
 
             int nseg = ( (int)m_UParmVec.size() - 1 ) / 3;
@@ -4640,28 +5023,28 @@ void EditCurveXSec::EnforceSymmetry()
                 if ( m_UParmVec[iseg]->Get() == bottom_u )
                 {
                     // Only keep right side (left will be reflected later)
-                    pnt_vec = { m_XParmVec[prev_ind]->Get(), m_YParmVec[prev_ind]->Get(), m_ZParmVec[prev_ind]->Get(), m_RParmVec[prev_ind]->Get(), (double)m_EnforceG1Vec[prev_ind]->Get(), (double)m_FixedUVec[prev_ind]->Get() };
+                    pnt_vec = { m_XParmVec[prev_ind]->Get(), m_YParmVec[prev_ind]->Get(), m_ZParmVec[prev_ind]->Get(), m_RParmVec[prev_ind]->Get(), (double)m_EnforceG1Vec[prev_ind]->Get(), (double)m_FixedUVec[prev_ind]->Get(), (double)m_G0Vec[prev_ind]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[prev_ind]->Get(), pnt_vec ) );
-                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get() };
+                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get(), (double)m_G0Vec[iseg]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[iseg]->Get(), pnt_vec ) );
                 }
                 else if ( m_UParmVec[iseg]->Get() == top_u )
                 {
                     // Only keep right side (left will be reflected later)
-                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get() };
+                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get(), (double)m_G0Vec[iseg]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[iseg]->Get(), pnt_vec ) );
-                    pnt_vec = { m_XParmVec[next_ind]->Get(), m_YParmVec[next_ind]->Get(), m_ZParmVec[next_ind]->Get(), m_RParmVec[next_ind]->Get(), (double)m_EnforceG1Vec[next_ind]->Get(), (double)m_FixedUVec[next_ind]->Get() };
+                    pnt_vec = { m_XParmVec[next_ind]->Get(), m_YParmVec[next_ind]->Get(), m_ZParmVec[next_ind]->Get(), m_RParmVec[next_ind]->Get(), (double)m_EnforceG1Vec[next_ind]->Get(), (double)m_FixedUVec[next_ind]->Get(), (double)m_G0Vec[next_ind]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[next_ind]->Get(), pnt_vec ) );
                 }
                 else if ( ( m_UParmVec[iseg]->Get() <= bottom_u && m_UParmVec[prev_ind]->Get() <= bottom_u && m_UParmVec[next_ind]->Get() <= bottom_u ) ||
                     ( m_UParmVec[iseg]->Get() >= top_u && m_UParmVec[prev_ind]->Get() >= top_u && m_UParmVec[next_ind]->Get() >= top_u ) )
                 {
                     // Only include this control point if both neighbors are less than 0.25 or greater than 0.75
-                    pnt_vec = { m_XParmVec[prev_ind]->Get(), m_YParmVec[prev_ind]->Get(), m_ZParmVec[prev_ind]->Get(), m_RParmVec[prev_ind]->Get(), (double)m_EnforceG1Vec[prev_ind]->Get(), (double)m_FixedUVec[prev_ind]->Get() };
+                    pnt_vec = { m_XParmVec[prev_ind]->Get(), m_YParmVec[prev_ind]->Get(), m_ZParmVec[prev_ind]->Get(), m_RParmVec[prev_ind]->Get(), (double)m_EnforceG1Vec[prev_ind]->Get(), (double)m_FixedUVec[prev_ind]->Get(), (double)m_G0Vec[prev_ind]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[prev_ind]->Get(), pnt_vec ) );
-                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get() };
+                    pnt_vec = { m_XParmVec[iseg]->Get(), m_YParmVec[iseg]->Get(), m_ZParmVec[iseg]->Get(), m_RParmVec[iseg]->Get(), (double)m_EnforceG1Vec[iseg]->Get(), (double)m_FixedUVec[iseg]->Get(), (double)m_G0Vec[iseg]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[iseg]->Get(), pnt_vec ) );
-                    pnt_vec = { m_XParmVec[next_ind]->Get(), m_YParmVec[next_ind]->Get(), m_ZParmVec[next_ind]->Get(), m_RParmVec[next_ind]->Get(), (double)m_EnforceG1Vec[next_ind]->Get(), (double)m_FixedUVec[next_ind]->Get() };
+                    pnt_vec = { m_XParmVec[next_ind]->Get(), m_YParmVec[next_ind]->Get(), m_ZParmVec[next_ind]->Get(), m_RParmVec[next_ind]->Get(), (double)m_EnforceG1Vec[next_ind]->Get(), (double)m_FixedUVec[next_ind]->Get(), (double)m_G0Vec[next_ind]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[next_ind]->Get(), pnt_vec ) );
                 }
             }
@@ -4672,7 +5055,7 @@ void EditCurveXSec::EnforceSymmetry()
             {
                 if ( m_UParmVec[i]->Get() <= bottom_u || m_UParmVec[i]->Get() >= top_u )
                 {
-                    vector < double > pnt_vec = { m_XParmVec[i]->Get(), m_YParmVec[i]->Get(), m_ZParmVec[i]->Get(), m_RParmVec[i]->Get(), (double)m_EnforceG1Vec[i]->Get(), (double)m_FixedUVec[i]->Get() };
+                    vector < double > pnt_vec = { m_XParmVec[i]->Get(), m_YParmVec[i]->Get(), m_ZParmVec[i]->Get(), m_RParmVec[i]->Get(), (double)m_EnforceG1Vec[i]->Get(), (double)m_FixedUVec[i]->Get(), (double)m_G0Vec[i]->Get() };
                     sort_vec.push_back( make_pair( m_UParmVec[i]->Get(), pnt_vec ) );
                 }
             }
@@ -4689,8 +5072,9 @@ void EditCurveXSec::EnforceSymmetry()
             double right_r = sort_vec[i].second[3];
             bool right_g1 = (bool)sort_vec[i].second[4];
             bool right_fix_u = (bool)sort_vec[i].second[5];
+            bool right_g0 = (bool)sort_vec[i].second[6];
 
-            vector < double > pnt_vec = { -right_x, right_y, right_z, right_r, (double)right_g1, (double)right_fix_u };
+            vector < double > pnt_vec = { -right_x, right_y, right_z, right_r, (double)right_g1, (double)right_fix_u, (double)right_g0 };
 
             if ( right_u < bottom_u )
             {
@@ -4713,6 +5097,7 @@ void EditCurveXSec::EnforceSymmetry()
         vector < double > new_r_vec( sort_vec.size() );
         vector < bool > new_g1_vec( sort_vec.size() );
         vector < bool > new_fix_u_vec( sort_vec.size() ); // FIXME: copy fixed U flag
+        vector < bool > new_g0_vec( sort_vec.size() );
 
         for ( size_t i = 0; i < sort_vec.size(); i++ )
         {
@@ -4723,14 +5108,37 @@ void EditCurveXSec::EnforceSymmetry()
             new_r_vec[i] = sort_vec[i].second[3];
             new_g1_vec[i] = (bool)sort_vec[i].second[4];
             new_fix_u_vec[i] = (bool)sort_vec[i].second[5];
+            new_g0_vec[i] = (bool)sort_vec[i].second[6];
         }
 
-        if ( new_u_vec.size() != m_UParmVec.size() )
+        // Copies of a point sort in either order; the first of them holds the G0 flag.
+        for ( size_t i = 0; i + 1 < sort_vec.size(); i++ )
         {
-            SetPntVecs( new_u_vec, new_pnt_vec, new_r_vec, new_g1_vec, new_fix_u_vec, false );
+            if ( new_g0_vec[i + 1] && !new_g0_vec[i] && new_u_vec[i] == new_u_vec[i + 1] &&
+                 new_pnt_vec[i] == new_pnt_vec[i + 1] )
+            {
+                new_g0_vec[i] = true;
+                new_g0_vec[i + 1] = false;
+            }
+        }
+
+        if ( new_u_vec.size() < m_UParmVec.size() )
+        {
+            SetPntVecs( new_u_vec, new_pnt_vec, new_r_vec, new_g1_vec, new_fix_u_vec, new_g0_vec, false );
         }
         else
         {
+            // Points the mirror adds are added at the end; the curve's Parms keep their IDs.
+            bool grow = ( new_u_vec.size() > m_UParmVec.size() );
+            if ( grow )
+            {
+                while ( m_UParmVec.size() < new_u_vec.size() )
+                {
+                    AddPt();
+                }
+                ClearPtOrder();
+            }
+
             for ( size_t i = 0; i < new_u_vec.size(); i++ )
             {
                 m_UParmVec[i]->Set( new_u_vec[i] );
@@ -4740,6 +5148,12 @@ void EditCurveXSec::EnforceSymmetry()
                 m_RParmVec[i]->Set( new_r_vec[i] );
                 m_EnforceG1Vec[i]->Set( new_g1_vec[i] );
                 m_FixedUVec[i]->Set( new_fix_u_vec[i] );
+                m_G0Vec[i]->Set( new_g0_vec[i] );
+            }
+
+            if ( grow )
+            {
+                EnforcePtOrder();
             }
         }
 
@@ -4755,6 +5169,7 @@ void EditCurveXSec::EnforceSymmetry()
                 m_RParmVec[i]->Deactivate();
                 m_EnforceG1Vec[i]->Deactivate();
                 m_FixedUVec[i]->Deactivate();
+                m_G0Vec[i]->Deactivate();
             }
             else if ( m_UParmVec[i]->Get() == bottom_u || m_UParmVec[i]->Get() == top_u )
             {
@@ -4966,8 +5381,7 @@ void EditCurveXSec::ConvertTo( int newtype )
     // Reset selected control point (due to potentially added/removed points)
     m_SelectPntID = 0;
 
-    m_LateUpdateFlag = true;
-    ParmChanged( nullptr, Parm::SET_FROM_DEVICE ); // Force update.
+    PntsChanged();
 }
 
 void EditCurveXSec::ReparameterizeEqualArcLength()
@@ -5201,6 +5615,22 @@ vector < bool > EditCurveXSec::GetFixedUVec()
     return retvec;
 }
 
+vector < bool > EditCurveXSec::GetG0Vec()
+{
+    vector < bool > retvec( m_G0Vec.size() );
+
+    for ( size_t i = 0; i < m_G0Vec.size(); ++i )
+    {
+        BoolParm* p = m_G0Vec[i];
+        if ( p )
+        {
+            retvec[i] = p->Get();
+        }
+    }
+
+    return retvec;
+}
+
 void EditCurveXSec::SetWidthHeight( double w, double h )
 {
     m_Width = w;
@@ -5236,7 +5666,7 @@ void EditCurveXSec::MovePnt( int index, const vec3d &new_pnt, bool force_update 
 
     if ( force_update )
     {
-        ParmChanged( nullptr, Parm::SET_FROM_DEVICE );
+        PntsChanged();
     }
 }
 
@@ -5258,9 +5688,21 @@ void EditCurveXSec::MovePnt( double x, double y, double z, bool neighbors_only )
         {
             case vsp::LINEAR:
             case vsp::PCHIP:
-                xp->Set( x );
-                yp->Set( y );
-                zp->Set( z );
+              {
+                // A point and the point tied to it by a G0 flag move as one.
+                int ilead = m_SelectPntID;
+                if ( ilead > 0 && m_G0Vec[ilead - 1]->Get() )
+                {
+                    ilead = ilead - 1;
+                }
+                m_XParmVec[ilead]->Set( x );
+                m_YParmVec[ilead]->Set( y );
+                m_ZParmVec[ilead]->Set( z );
+                if ( ilead < (int)m_G0Vec.size() - 1 && m_G0Vec[ilead]->Get() )
+                {
+                    TieG0Pt( ilead );
+                }
+              }
                 break;
             case vsp::CEDIT:
             {
@@ -5421,7 +5863,7 @@ vector < vec3d > EditCurveXSec::GetCtrlPntVec( bool non_dimensional, bool skip_l
 }
 
 void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<vec3d> &pnt_vec, const vector<double> &r_vec, vector<bool> g1_vec, vector<
-                                bool> fix_u_vec, bool force_update )
+                                bool> fix_u_vec, vector<bool> g0_vec, bool force_update )
 {
     vector < double > x_vec( pnt_vec.size() );
     vector < double > y_vec( pnt_vec.size() );
@@ -5434,11 +5876,12 @@ void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<vec3d>
         z_vec[i] = pnt_vec[i].z();
     }
 
-    SetPntVecs( u_vec, x_vec, y_vec, z_vec, r_vec, g1_vec, fix_u_vec, force_update );
+    SetPntVecs( u_vec, x_vec, y_vec, z_vec, r_vec, g1_vec, fix_u_vec, g0_vec, force_update );
 }
 
 void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<double> &x_pnt_vec, const vector<double> &y_pnt_vec, const vector<double> &
-                                z_pnt_vec, const vector<double> &r_vec, vector<bool> g1_vec, vector<bool> fix_u_vec, bool force_update )
+                                z_pnt_vec, const vector<double> &r_vec, vector<bool> g1_vec, vector<bool> fix_u_vec, vector<bool> g0_vec,
+                                bool force_update )
 {
     // TODO: Limit the number of times this function is called, since it will cause parm IDs to be reset, 
     // causing links design variables, etc. to become broken.
@@ -5460,6 +5903,13 @@ void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<double
         fix_u_vec = vector < bool >( u_vec.size(), false );
     }
 
+    if( g0_vec.size() != u_vec.size() )
+    {
+        g0_vec = vector < bool >( u_vec.size(), false );
+    }
+
+    m_NewG0Vec.clear();
+
     //==== Load Control Points ====//
     for ( size_t i = 0; i < m_UParmVec.size(); i++ ) // FIXME: Data lost 
     {
@@ -5470,6 +5920,7 @@ void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<double
         delete m_RParmVec[i];
         delete m_EnforceG1Vec[i];
         delete m_FixedUVec[i];
+        delete m_G0Vec[i];
     }
 
     m_UParmVec.clear();
@@ -5479,11 +5930,12 @@ void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<double
     m_RParmVec.clear();
     m_EnforceG1Vec.clear();
     m_FixedUVec.clear();
+    m_G0Vec.clear();
 
     //==== Load Control Points ====//
     for ( size_t i = 0; i < u_vec.size(); i++ )
     {
-        AddPt( u_vec[i], x_pnt_vec[i], y_pnt_vec[i], z_pnt_vec[i], r_vec[i], g1_vec[i], fix_u_vec[i] );
+        AddPt( u_vec[i], x_pnt_vec[i], y_pnt_vec[i], z_pnt_vec[i], r_vec[i], g1_vec[i], fix_u_vec[i], g0_vec[i] );
     }
 
     RenameParms();
@@ -5491,8 +5943,7 @@ void EditCurveXSec::SetPntVecs( const vector<double> &u_vec, const vector<double
 
     if ( force_update )
     {
-        m_LateUpdateFlag = true;
-        ParmChanged( nullptr, Parm::SET_FROM_DEVICE ); // Force update.
+        PntsChanged();
     }
 }
 
@@ -5505,7 +5956,44 @@ void EditCurveXSec::DeletePt( int indx )
 {
     int nseg = ( (int)m_XParmVec.size() - 1 ) / 3;
 
-    // TODO: Delete symmetric copy?
+    // With R-L Symmetry the left half follows the right, so a point on the left deletes its mirror on the right, which
+    // takes the point with it.  A point on the axis, or one whose mirror is an end of the curve, is kept.
+    if ( m_SymType() == vsp::SYM_RL && indx > 0 && indx < ( (int)m_UParmVec.size() - 1 ) )
+    {
+        double u = m_UParmVec[indx]->Get();
+        if ( u == 0.25 || u == 0.75 || u == 0.5 )
+        {
+            return;
+        }
+        if ( u > 0.25 && u < 0.75 )
+        {
+            double mirror_u = 0.5 - u;
+            if ( u > 0.5 )
+            {
+                mirror_u = 1.5 - u;
+            }
+
+            int step = 1;
+            if ( m_CurveType() == vsp::CEDIT )
+            {
+                step = 3;
+            }
+
+            int mirror = -1;
+            for ( int i = 0; i < (int)m_UParmVec.size(); i += step )
+            {
+                if ( std::abs( m_UParmVec[i]->Get() - mirror_u ) < 1e-9 )
+                {
+                    mirror = i;
+                }
+            }
+            if ( mirror == -1 )
+            {
+                return;
+            }
+            indx = mirror;
+        }
+    }
 
     if ( indx > 0 && indx < ( m_XParmVec.size() - 1 ) )
     {
@@ -5546,6 +6034,11 @@ void EditCurveXSec::DeletePt( int indx )
             delete m_FixedUVec[indx];
             delete m_FixedUVec[(int)indx + 1];
             m_FixedUVec.erase( m_FixedUVec.begin() + indx - 1, m_FixedUVec.begin() + indx + 2 );
+
+            delete m_G0Vec[indx - 1];
+            delete m_G0Vec[indx];
+            delete m_G0Vec[indx + 1];
+            m_G0Vec.erase( m_G0Vec.begin() + indx - 1, m_G0Vec.begin() + indx + 2 );
         }
         else if ( m_CurveType() != vsp::CEDIT )
         {
@@ -5569,6 +6062,11 @@ void EditCurveXSec::DeletePt( int indx )
 
             delete m_FixedUVec[indx];
             m_FixedUVec.erase( m_FixedUVec.begin() + indx );
+
+            // A deleted tied point unties the point before it.
+            m_G0Vec[indx - 1]->Set( false );
+            delete m_G0Vec[indx];
+            m_G0Vec.erase( m_G0Vec.begin() + indx );
         }
 
         RenameParms();
@@ -5576,9 +6074,21 @@ void EditCurveXSec::DeletePt( int indx )
         // Reset selected control point (due to potentially added/removed points)
         m_SelectPntID = 0;
 
-        m_LateUpdateFlag = true;
-        ParmChanged( nullptr, Parm::SET_FROM_DEVICE ); // Force update.
+        PntsChanged();
     }
+}
+
+// Through a point's Parm, which tells the owning Geom its surface changed; a change named by no Parm marks nothing
+// dirty.  The curve rebuilds at once, as what reads it -- the base edit curve among them -- does not ask for an update.
+void EditCurveXSec::PntsChanged()
+{
+    Parm* p = nullptr;
+    if ( !m_UParmVec.empty() )
+    {
+        p = m_UParmVec[0];
+    }
+    ParmChanged( p, Parm::SET );
+    Update();
 }
 
 void EditCurveXSec::RenameParms()
@@ -5606,6 +6116,9 @@ void EditCurveXSec::RenameParms()
 
         snprintf( str, sizeof( str ),  "FixedU_%d", i );
         m_FixedUVec[i]->SetName( string( str ) );
+
+        snprintf( str, sizeof( str ),  "G0_%d", i );
+        m_G0Vec[i]->SetName( string( str ) );
     }
 }
 
@@ -5694,9 +6207,10 @@ int EditCurveXSec::Split01( double u_split )
             vector < double > r_vec = GetRVec();
             vector < bool > g1_vec = GetG1Vec();
             vector < bool > fix_u_vec = GetFixedUVec();
+            vector < bool > g0_vec = GetG0Vec();
 
             vector < double > new_u_vec, new_x_vec, new_y_vec, new_z_vec, new_r_vec;
-            vector < bool > new_g1_vec, new_fix_u_vec;
+            vector < bool > new_g1_vec, new_fix_u_vec, new_g0_vec;
             new_u_vec.reserve( u_vec.size() + 1 );
             new_x_vec.reserve( x_vec.size() + 1 );
             new_y_vec.reserve( y_vec.size() + 1 );
@@ -5704,6 +6218,7 @@ int EditCurveXSec::Split01( double u_split )
             new_r_vec.reserve( r_vec.size() + 1 );
             new_g1_vec.reserve( g1_vec.size() + 1 );
             new_fix_u_vec.reserve( fix_u_vec.size() + 1 );
+            new_g0_vec.reserve( g0_vec.size() + 1 );
 
             if ( u_split < u_vec[0] )
             {
@@ -5714,6 +6229,7 @@ int EditCurveXSec::Split01( double u_split )
                 new_r_vec.push_back( 0.0 );
                 new_g1_vec.push_back( false );
                 new_fix_u_vec.push_back( false );
+                new_g0_vec.push_back( false );
             }
 
             new_u_vec.push_back( u_vec[0] );
@@ -5723,6 +6239,7 @@ int EditCurveXSec::Split01( double u_split )
             new_r_vec.push_back( r_vec[0] );
             new_g1_vec.push_back( g1_vec[0] );
             new_fix_u_vec.push_back( fix_u_vec[0] );
+            new_g0_vec.push_back( g0_vec[0] );
 
             for ( size_t i = 1; i < u_vec.size(); i++ )
             {
@@ -5735,6 +6252,7 @@ int EditCurveXSec::Split01( double u_split )
                     new_r_vec.push_back( 0.0 );
                     new_g1_vec.push_back( false );
                     new_fix_u_vec.push_back( false );
+                    new_g0_vec.push_back( false );
                 }
                 new_u_vec.push_back( u_vec[i] );
                 new_x_vec.push_back( x_vec[i] );
@@ -5743,6 +6261,7 @@ int EditCurveXSec::Split01( double u_split )
                 new_r_vec.push_back( r_vec[i] );
                 new_g1_vec.push_back( g1_vec[i] );
                 new_fix_u_vec.push_back( fix_u_vec[i] );
+                new_g0_vec.push_back( g0_vec[i] );
             }
 
             if ( u_split >= u_vec.back() )
@@ -5754,9 +6273,10 @@ int EditCurveXSec::Split01( double u_split )
                 new_r_vec.push_back( 0.0 );
                 new_g1_vec.push_back( false );
                 new_fix_u_vec.push_back( false );
+                new_g0_vec.push_back( false );
             }
 
-            SetPntVecs( new_u_vec, new_x_vec, new_y_vec, new_z_vec, new_r_vec, new_g1_vec, new_fix_u_vec ); // Need to pass new_r_vec
+            SetPntVecs( new_u_vec, new_x_vec, new_y_vec, new_z_vec, new_r_vec, new_g1_vec, new_fix_u_vec, new_g0_vec ); // Need to pass new_r_vec
         }
         break;
         case vsp::CEDIT:
@@ -6146,6 +6666,15 @@ void HWXSecCurveDriverGroup::UpdateGroup( vector< string > parmIDs )
 
 bool HWXSecCurveDriverGroup::ValidDrivers( vector< int > choices )
 {
+    // Check that every selection is a driver of this group.
+    for( int i = 0; i < (int)choices.size(); i++ )
+    {
+        if( choices[i] < 0 || choices[i] >= (int)m_Nvar )
+        {
+            return false;
+        }
+    }
+
     // Check for duplicate selections.
     for( int i = 0; i < (int)choices.size() - 1; i++ )
     {

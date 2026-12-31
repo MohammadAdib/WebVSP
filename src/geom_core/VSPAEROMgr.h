@@ -36,6 +36,7 @@ public:
     bool isGrouped;
     unsigned int iReflect;      // mapping index to which reflected sub surface
     bool isHinge;
+    bool isMeshed;              // false for a copy a half model does not mesh
 };
 
 class PropDriverGroup : public DriverGroup
@@ -152,6 +153,9 @@ public:
     // Setup File I/O
     void Write_STP_Data( FILE * InputFile );
 
+    // The group's surfaces a run meshes; a run writes and intersects only these.
+    int NumMeshed() const;
+
     // vsp3 file xml I/O
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
@@ -240,8 +244,6 @@ public:
     }
     virtual void ParmChanged( Parm* parm_ptr, int type );
 
-    static void ClearAllPreviousResults();
-
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
 
@@ -303,9 +305,8 @@ public:
     string ExecuteCpSlicer( FILE * logFile = nullptr );
     void ComputeQuadTreeSlices( FILE * logFile = nullptr );
     void ExecuteQuadTreeSlicer( FILE * logFile = nullptr );
-    static void ClearCpSliceResults();
     void CreateCutsFile();
-    void AddCpSlice( CpSlice* slice )                      { m_CpSliceVec.push_back( slice ); }
+    void AddCpSlice( CpSlice* slice )                      { m_CpSliceVec.push_back( slice ); UpdateCpSliceSuffix(); }
     CpSlice* AddCpSlice();
     bool ValidCpSliceInd( int ind );
     void DelCpSlice( int ind );
@@ -342,18 +343,22 @@ public:
     UnsteadyGroup* AddUnsteadyGroup();
     void DeleteUnsteadyGroup( const vector <int> &ind_vec );
     bool ValidUnsteadyGroupInd( int index );
-    void AddUnsteadyGroup( UnsteadyGroup* group )               { m_UnsteadyGroupVec.push_back( group ); }
+    void AddUnsteadyGroup( UnsteadyGroup* group )               { m_UnsteadyGroupVec.push_back( group ); UpdateUnsteadyGroupSuffix(); }
     UnsteadyGroup* GetUnsteadyGroup( int index );
     int GetUnsteadyGroupIndex( const string& id );
     string GetUnsteadyGroupID( int index );
     void ClearUnsteadyGroupVec();
+
+    // Number each unsteady group's group by its place, as they are added, removed and moved.
+    void UpdateUnsteadyGroupSuffix();
+
+    // Number each Cp slice's group by its place, as they are added and removed.
+    void UpdateCpSliceSuffix();
     int NumUnsteadyGroups()                                  { return m_UnsteadyGroupVec.size(); }
     int NumUnsteadyRotorGroups();
     void HighlightUnsteadyGroup( vector < DrawObj* >& draw_obj_vec );
     static map < pair < string, int >, vector < int > > GetVSPAEROGeomIndexMap( int set_index, int thin_set );
     string ExecuteNoiseAnalysis( FILE* logFile, int noise_type, int noise_unit );
-
-    virtual void AddLinkableParms( vector < string > & linkable_parm_vec, const string & link_container_id );
 
     // Highlighter Methods and Variables
     static void HighlightSelected( int type );
@@ -399,6 +404,11 @@ public:
     BoolParm m_CullFracFlag;
     BoolParm m_ContinueCoPlanarWakesFlag;
     BoolParm m_FindBodyWakesFlag;
+
+    BoolParm m_MergeDegenTriRegionsFlag;
+
+    BoolParm m_CleanIntersectionsFlag;
+    Parm m_CleanIntersectionsLenRatio;
 
     // Reference Area Parms
     Parm m_Sref;
@@ -526,6 +536,23 @@ public:
 
     BoolParm m_CpSliceYAxisFlipFlag;
     BoolParm m_CpSlicePlotLinesFlag;
+    BoolParm m_CpSliceShowPoints;
+
+    // Whether each plot draws its series' lines and its points.
+    BoolParm m_ConvergenceShowLines;
+    BoolParm m_ConvergenceShowPoints;
+    BoolParm m_LoadDistShowLines;
+    BoolParm m_LoadDistShowPoints;
+    BoolParm m_SweepShowLines;
+    BoolParm m_SweepShowPoints;
+    BoolParm m_UnsteadyShowLines;
+    BoolParm m_UnsteadyShowPoints;
+
+    IntParm m_ConvergenceLegend;
+    IntParm m_LoadDistLegend;
+    IntParm m_SweepLegend;
+    IntParm m_CpSliceLegend;
+    IntParm m_UnsteadyLegend;
 
     BoolParm m_UnsteadyXMinIsManual;
     BoolParm m_UnsteadyXMaxIsManual;
@@ -573,6 +600,8 @@ protected:
     // helper functions for VSPAERO files
     void ReadHistoryFile( const string &filename, vector <string> &res_id_vector, double recref ) const;
     void ReadPolarFile( const string &filename, vector <string> &res_id_vector ) const;
+    void AddReCrefHistory( Results* history_res, double recref_1e6, double cdo, double cdtot, double lod,
+                           vector < string > &res_id_vector ) const;
     void ReadLoadFile( const string &filename, vector <string> &res_id_vector ) const;
     void ReadStabFile( const string &filename, vector <string> &res_id_vector, vsp::VSPAERO_STABILITY_TYPE stabilityType );
     static vector <string> ReadDelimLine( FILE * fp, char * delimiters );

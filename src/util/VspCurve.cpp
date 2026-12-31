@@ -19,6 +19,7 @@
 #include "VspCurve.h"
 #include "APIDefines.h"
 #include "StlHelper.h"
+#include "RepeatedPointSpline.h"
 
 #include "eli/geom/curve/length.hpp"
 #include "eli/geom/curve/piecewise_creator.hpp"
@@ -116,7 +117,30 @@ double VspCurve::IntegrateCamberCli()
     return quad( fun, tmin, tmax );
 }
 
-double VspCurve::Decompose( VspCurve &camber, VspCurve &halfthick )
+// Moves each parameter in t to the nearest joint of crv.
+static void SnapToJoints( const piecewise_curve_type &crv, vector < double > &t )
+{
+    vector < double > pmap;
+    crv.get_pmap( pmap );
+
+    for ( size_t i = 0; i < t.size(); i++ )
+    {
+        double tbest = t[i];
+        double dbest = DBL_MAX;
+        for ( size_t j = 0; j < pmap.size(); j++ )
+        {
+            double d = std::abs( pmap[j] - t[i] );
+            if ( d < dbest )
+            {
+                dbest = d;
+                tbest = pmap[j];
+            }
+        }
+        t[i] = tbest;
+    }
+}
+
+double VspCurve::Decompose( VspCurve &camber, VspCurve &halfthick, const vector < double > &tcorner )
 {
     double ttol = 1e-6;
     double atol = 0.01; // Ignore value, not using corner_create
@@ -134,14 +158,50 @@ double VspCurve::Decompose( VspCurve &camber, VspCurve &halfthick )
 
     m_Curve.split( low, up, tmid );
 
+    // Corners inside each half, then the end of that half.
+    vector < double > lowcorner, upcorner;
+    double ctol = 1e-9 * ( tmax - tmin );
+    for ( size_t i = 0; i < tcorner.size(); i++ )
+    {
+        if ( tcorner[i] > tmin + ctol && tcorner[i] < tmid - ctol )
+        {
+            lowcorner.push_back( tcorner[i] );
+        }
+        else if ( tcorner[i] > tmid + ctol && tcorner[i] < tmax - ctol )
+        {
+            upcorner.push_back( tcorner[i] );
+        }
+    }
+
+    std::sort( lowcorner.begin(), lowcorner.end() );
+    std::sort( upcorner.begin(), upcorner.end() );
+    SnapToJoints( low, lowcorner );
+    SnapToJoints( up, upcorner );
+
     // Setup copies base curve into creator.
     // tolerance, min adapt levels, max adapt levels
     pbcc.setup( low, ttol, atol, dmin, dmax );
     // Create makes new curve
-    pbcc.create( low ); // Not using corner_create
+    if ( lowcorner.empty() )
+    {
+        pbcc.create( low ); // Not using corner_create
+    }
+    else
+    {
+        lowcorner.push_back( low.get_tmax() );
+        pbcc.corner_create( low, lowcorner );
+    }
 
     pbcc.setup( up, ttol, atol, dmin, dmax );
-    pbcc.create( up ); // Not using corner_create
+    if ( upcorner.empty() )
+    {
+        pbcc.create( up ); // Not using corner_create
+    }
+    else
+    {
+        upcorner.push_back( up.get_tmax() );
+        pbcc.corner_create( up, upcorner );
+    }
 
     up.reverse();
 
@@ -517,14 +577,19 @@ void VspCurve::InterpolateLinear(const vector< vec3d > & input_pnt_vec, const ve
         pts.push_back( pts[0] );
     }
 
+    // A repeated point adds no segment.
+    vector< double > t( param );
+    SeparateSharedParameters( pts, t );
+    DropRepeatedPoints( pts, t );
+
     int nseg( pts.size() - 1 );
     piecewise_linear_creator_type plc( nseg );
 
     // set the delta t for each curve segment
-    plc.set_t0( param[0] );
+    plc.set_t0( t[0] );
     for ( curve_index_type i = 0; i < plc.get_number_segments(); ++i )
     {
-        plc.set_segment_dt( param[i + 1] - param[i], i );
+        plc.set_segment_dt( t[i + 1] - t[i], i );
     }
 
     // set the polygon corners
@@ -569,6 +634,19 @@ void VspCurve::InterpolatePCHIP( const vector< vec3d > & input_pnt_vec, const ve
         pts[i] << input_pnt_vec[i].x(), input_pnt_vec[i].y(), input_pnt_vec[i].z();
     }
 
+    // A step, two points at one parameter, gets a segment of its own.
+    vector< double > t( param );
+    SeparateSharedParameters( pts, t );
+
+    if ( HasRepeatedPoint( pts, t, closed_flag ) )
+    {
+        if ( !InterpolatePCHIPCorners< piecewise_cubic_spline_creator_type >( pts, t, closed_flag, m_Curve ) )
+        {
+            std::cerr << "Failed to create PCHIP. " << __LINE__ << std::endl;
+        }
+        return;
+    }
+
     // create creator for known number of segments
     int nseg( pts.size() - 1 );
     if ( closed_flag )
@@ -578,10 +656,10 @@ void VspCurve::InterpolatePCHIP( const vector< vec3d > & input_pnt_vec, const ve
     piecewise_cubic_spline_creator_type pcsc( nseg );
 
     // set the delta t for each curve segment
-    pcsc.set_t0( param[0] );
-    for ( size_t i = 0; i < ( param.size() - 1 ); ++i )
+    pcsc.set_t0( t[0] );
+    for ( size_t i = 0; i < ( t.size() - 1 ); ++i )
     {
-        pcsc.set_segment_dt( param[i + 1] - param[i], i );
+        pcsc.set_segment_dt( t[i + 1] - t[i], i );
     }
 
     if ( closed_flag )

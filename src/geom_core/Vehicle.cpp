@@ -10,7 +10,13 @@
 #define _HAS_STD_BYTE 0
 #endif
 
+#include <atomic>
 #include <cmath>
+#include <exception>
+#include <functional>
+#include <list>
+#include <mutex>
+#include <thread>
 
 #include <filesystem>
 
@@ -40,6 +46,7 @@
 #include "GeometryAnalysisMgr.h"
 #include "LinkMgr.h"
 #include <unordered_set>
+#include "LocaleUtil.h"
 #include "MeasureMgr.h"
 #include "MeshGeom.h"
 #include "ModeMgr.h"
@@ -52,7 +59,12 @@
 #include "PropGeom.h"
 #include "PtCloudGeom.h"
 #include "Quat.h"
+#include "ResultsPlotMgr.h"
 #include "CobraGeom.h"
+#include "MdcBodGeom.h"
+#include "MdcProtubGeom.h"
+#include "MdcInletGeom.h"
+#include "MdcFinGeom.h"
 #include "RoutingGeom.h"
 #include "ScriptMgr.h"
 #include "StlHelper.h"
@@ -72,6 +84,29 @@ using namespace vsp;
 Vehicle::Vehicle()
 {
     m_Name = "Vehicle_Constructor";
+
+    // A read decodes into the Vehicle and its settings, never into new ones.
+    SetReadsIntoSelf( true );
+    m_ISectSettings.SetReadsIntoSelf( true );
+    m_CfdSettings.SetReadsIntoSelf( true );
+    m_CfdGridDensity.SetReadsIntoSelf( true );
+    m_ClippingMgr.SetReadsIntoSelf( true );
+
+    // Every number OpenVSP writes or reads as text needs a '.' decimal point.  The API wrappers
+    // set the C numeric locale for each call; a program that uses the C++ library directly must
+    // keep its threads in it.
+    if ( !CNumericLocaleGuard::IsCNumeric() )
+    {
+        string msg = "Error: the numeric locale does not use a '.' decimal point, so files OpenVSP "
+                     "writes and reads will be corrupt.  Set LC_NUMERIC to \"C\" before using OpenVSP.\n";
+        fprintf( stderr, "%s", msg.c_str() );
+
+        MessageData errMsgData;
+        errMsgData.m_String = "Error";
+        errMsgData.m_IntVec.push_back( vsp::VSP_NON_C_NUMERIC_LOCALE );
+        errMsgData.m_StringVec.push_back( msg );
+        MessageMgr::getInstance().SendAll( errMsgData );
+    }
 
     m_ExperimentalFlag = false;
 
@@ -237,6 +272,13 @@ Vehicle::Vehicle()
     m_TransparentBGFlag.Init( "TransparentBGFlag", "Screenshot", this, 1, 0, 1 );
     m_AutoCropFlag.Init( "AutoCropFlag", "Screenshot", this, false, false, true );
 
+    m_VecFileType.Init( "FileType", "VectorScreenshot", this, vsp::VEC_SVG, vsp::VEC_SVG, vsp::VEC_NUM_TYPES - 1 );
+    m_VecAutoCropFlag.Init( "AutoCropFlag", "VectorScreenshot", this, false, false, true );
+    m_VecScaleToPageFlag.Init( "ScaleToPageFlag", "VectorScreenshot", this, false, false, true );
+    m_VecPageWidth.Init( "PageWidth", "VectorScreenshot", this, 4.0, 1e-3, 1.0e12 );
+    m_VecPageHeight.Init( "PageHeight", "VectorScreenshot", this, 3.0, 1e-3, 1.0e12 );
+    m_VecPageUnits.Init( "PageUnits", "VectorScreenshot", this, vsp::LEN_IN, vsp::LEN_MM, vsp::LEN_IN );
+
     m_UserParmVal.Init( "Val", "UserParm", this, 0.0, -1.0e12, 1.0e12 );
     m_UserParmMin.Init( "Min", "UserParm", this, -1.0e5, -1.0e12, 1.0e12 );
     m_UserParmMax.Init( "Max", "UserParm", this, 1.0e5, -1.0e12, 1.0e12 );
@@ -373,6 +415,7 @@ Vehicle::Vehicle()
     m_ColorCount = 0;
 
     m_ViewDirty = true;
+    m_ViewFromCamera = false;
 
     m_SavedXSec = nullptr;
     m_SavedXSecCurve = nullptr;
@@ -465,6 +508,10 @@ void Vehicle::Init()
     m_GeomTypeVec.push_back( GeomType( AUXILIARY_GEOM_TYPE, "AUXILIARY", true ) );
     m_GeomTypeVec.push_back( GeomType( COBRA_GEOM_TYPE, "COBRA", true ) );
     m_GeomTypeVec.push_back( GeomType( CLONE_GEOM_TYPE, "CLONE", true ) );
+    m_GeomTypeVec.push_back( GeomType( MDC_BOD_GEOM_TYPE, "MDC_BOD", true ) );
+    m_GeomTypeVec.push_back( GeomType( MDC_PROTUB_GEOM_TYPE, "MDC_PROTUB", true ) );
+    m_GeomTypeVec.push_back( GeomType( MDC_INLET_GEOM_TYPE, "MDC_INLET", true ) );
+    m_GeomTypeVec.push_back( GeomType( MDC_FIN_GEOM_TYPE, "MDC_FIN", true ) );
     m_GeomTypeVec.push_back( GeomType( CYLINDER_GEOM_TYPE, "CYLINDER", true ) );
 
     //==== Get Custom Geom Types =====//
@@ -481,6 +528,16 @@ void Vehicle::Init()
     LinkMgr.RegisterContainer( VSPAEROMgr.GetID() );
     LinkMgr.RegisterContainer( WaveDragMgr.GetID() );
     LinkMgr.RegisterContainer( ParasiteDragMgr.GetID() );
+    LinkMgr.RegisterContainer( AeroStructMgr.GetID() );
+    LinkMgr.RegisterContainer( MaterialMgr.GetID() );
+    LinkMgr.RegisterContainer( m_SnapTo.GetID() );
+    LinkMgr.RegisterContainer( m_GroupTransformations.GetID() );
+
+    vector< Light* > lights = LightMgr.GetVec();
+    for ( int i = 0 ; i < ( int )lights.size() ; i++ )
+    {
+        LinkMgr.RegisterContainer( lights[i]->GetID() );
+    }
 
     m_IxxIyyIzz = vec3d( 0, 0, 0 );
     m_IxyIxzIyz = vec3d( 0, 0, 0 );
@@ -744,6 +801,7 @@ void Vehicle::Wype()
     Background3DMgr.Renew();
     StructureMgr.Renew();
     GeometryAnalysisMgr.Renew();
+    ResultsPlotMgr.Renew();
 
     // The analyses take their defaults from the managers above
     AnalysisMgr.Renew();
@@ -940,7 +998,9 @@ void Vehicle::ParmChanged( Parm* parm_ptr, int type )
         return;
     }
 
-    if ( parm_ptr && parm_ptr->GetGroupName() == string( "AdjustView" ) )
+    // A view Parm the camera writes need not go back to it, but one set by a link does.
+    if ( parm_ptr && parm_ptr->GetGroupName() == string( "AdjustView" ) &&
+         ( !m_ViewFromCamera || type == Parm::SET_FROM_LINK ) )
     {
         m_ViewDirty = true;
     }
@@ -1173,6 +1233,22 @@ string Vehicle::CreateGeom( const GeomType & type )
     {
         new_geom = new CloneGeom( this );
     }
+    else if ( type.m_Name == "MdcBod" || type.m_Name == "MDC_BOD" )
+    {
+        new_geom = new MdcBodGeom( this );
+    }
+    else if ( type.m_Name == "MdcProtub" || type.m_Name == "MDC_PROTUB" )
+    {
+        new_geom = new MdcProtubGeom( this );
+    }
+    else if ( type.m_Name == "MdcInlet" || type.m_Name == "MDC_INLET" )
+    {
+        new_geom = new MdcInletGeom( this );
+    }
+    else if ( type.m_Name == "MdcFin" || type.m_Name == "MDC_FIN" )
+    {
+        new_geom = new MdcFinGeom( this );
+    }
     else if ( type.m_Name == "Cylinder" || type.m_Name == "CYLINDER" )
     {
         new_geom = new CylinderGeom( this );
@@ -1214,7 +1290,8 @@ string Vehicle::AddGeom( const GeomType & type )
             if ( par )
             {
                 if ( par->isNonSurfaceType() ||
-                     par->GetType().m_Type == CONFORMAL_GEOM_TYPE )
+                     par->GetType().m_Type == CONFORMAL_GEOM_TYPE ||
+                     par->GetBehaviorType() == GEAR_GEOM_TYPE )
                 {
                     MessageData errMsgData;
                     errMsgData.m_String = "Error";
@@ -1459,6 +1536,34 @@ void Vehicle::DeleteSavedXSecCurve ()
     }
 }
 
+void Vehicle::SaveXSecCurve( XSecCurve * source )
+{
+    if ( !source )
+    {
+        return;
+    }
+
+    XSecCurve* crv = XSecSurf::CreateXSecCurve( source->GetType() );
+    if ( crv )
+    {
+        crv->CopyFrom( source );
+        SetSavedXSecCurve( crv );
+    }
+}
+
+XSecCurve * Vehicle::GetXSecCurveToPaste()
+{
+    if ( m_SavedXSecCurve )
+    {
+        return m_SavedXSecCurve;
+    }
+    if ( m_SavedXSec )
+    {
+        return m_SavedXSec->GetXSecCurve();
+    }
+    return nullptr;
+}
+
 vector< TMesh* > Vehicle::CreateTMeshVec( int normal_set )
 {
     BndBox bbox;
@@ -1597,7 +1702,7 @@ vector< TetraMassProp* > Vehicle::CreateTetraMassPropVec( const string &geomid )
     {
         if ( geom_ptr->m_PointMass() != 0.0 )
         {
-            vector <Matrix4d> tmv = geom_ptr->GetTransMatVec();
+            vector <Matrix4d> tmv = geom_ptr->GetCopyTransMatVec();
 
             for ( int j = 0; j < tmv.size(); j++ )
             {
@@ -1682,7 +1787,7 @@ vector < int > Vehicle::GetDegenGeomTypeVec( int set_index )
             {
                 surftype = DegenGeom::DISK_TYPE;
             }
-            else if ( geom->GetType().m_Type == MESH_GEOM_TYPE || geom->GetType().m_Type == HUMAN_GEOM_TYPE )
+            else if ( geom->GetType().m_Type == MESH_GEOM_TYPE || ( geom->GetType().m_Type == HUMAN_GEOM_TYPE && geom->isNonSurfaceType() ) )
             {
                 surftype = DegenGeom::MESH_TYPE;
             }
@@ -2279,6 +2384,13 @@ string Vehicle::ReplaceCloneGeom( const string & clone_id )
         joint->SetJointRotate( clone->GetJointRotate() );
     }
 
+    // Rotor angle, if the replacement is a rotor; a Clone may be turned apart from its original.
+    RotorRole* rotor = Geom::CastTo< RotorRole >( replacement );
+    if ( rotor )
+    {
+        rotor->SetRotorRotate( clone->GetRotorRotate() );
+    }
+
     // Drop the Clone's step-child entry on its original before the ID swap; the replacement
     // takes the ID, so the stale entry would never be pruned.
     Geom* registered_on = clone->GetOriginalGeom();
@@ -2456,14 +2568,370 @@ void Vehicle::DeleteClipBoard()
     m_ClipBoard.clear();
 }
 
+// A Geom that rotates about a point along its length, m_Center, is replaced by one that rotates about its origin,
+// or the other way round.  The rotations are the same either way; only where the origin lands differs.  An absolute
+// location names where the center is, so it differs whenever there is a center; a relative one only once there is a
+// rotation to pivot.  The new Geom's translation is read off the old one's frame, so the two share one frame and
+// nothing built in that frame moves.
+static void MatchCenterPlacement( Geom* from, Geom* to )
+{
+    bool differs;
+    if ( from->m_AbsRelFlag() == vsp::ABS )
+    {
+        differs = true;
+    }
+    else
+    {
+        differs = from->m_XRelRot() != 0.0 || from->m_YRelRot() != 0.0 || from->m_ZRelRot() != 0.0;
+    }
+
+    if ( differs && from->m_Center.mag() != 0.0 )
+    {
+        if ( from->m_AbsRelFlag() == vsp::ABS )
+        {
+            vec3d trans = from->getModelMatrix().getTranslation();
+            to->m_XLoc = trans.x();
+            to->m_YLoc = trans.y();
+            to->m_ZLoc = trans.z();
+        }
+        else
+        {
+            Matrix4d local = from->getAttachMatrix();
+            local.affineInverse();
+            local.matMult( from->getModelMatrix().data() );
+
+            vec3d trans = local.getTranslation();
+            to->m_XRelLoc = trans.x();
+            to->m_YRelLoc = trans.y();
+            to->m_ZRelLoc = trans.z();
+        }
+
+        to->Update();
+    }
+}
+
+// What a Geom shows that is not a Parm: the sets it is in, its color and material, and how it is drawn.
+static void CopyPresentation( Geom* from, Geom* to )
+{
+    vector< bool > sets = from->GetSetFlags();
+    for ( int i = 0; i < ( int )sets.size(); i++ )
+    {
+        to->SetSetFlag( i, sets[i] );
+    }
+
+    vec3d color = from->GetColor();
+    to->SetColor( color.x(), color.y(), color.z() );
+    to->SetMaterial( *from->GetMaterial() );
+
+    to->m_GuiDraw.SetDisplayType( from->m_GuiDraw.GetDisplayType() );
+    to->m_GuiDraw.SetDrawType( from->m_GuiDraw.GetDrawType() );
+    to->m_GuiDraw.SetDisplayChildrenFlag( from->m_GuiDraw.GetDisplayChildrenFlag() );
+    to->m_GuiDraw.SetDispSubSurfFlag( from->m_GuiDraw.GetDispSubSurfFlag() );
+    to->m_GuiDraw.SetDispFeatureFlag( from->m_GuiDraw.GetDispFeatureFlag() );
+}
+
+// Puts a Geom made from another in the tree beside it: under the same parent, or at the top level, after the Geom
+// given by after_id.
+static void PlaceBeside( Vehicle* veh, Geom* made, Geom* from, const string & after_id )
+{
+    made->SetParentID( from->GetParentID() );
+
+    Geom* parent = veh->FindGeom( from->GetParentID() );
+    if ( parent )
+    {
+        parent->AddChildID( made->GetID(), after_id );
+    }
+    else
+    {
+        veh->AddTopGeomID( made->GetID(), after_id );
+    }
+}
+
+// Gives each subsurface of one Geom to another as a subsurface of its own, under a new ID.
+static void CopySubSurfs( Geom* from, Geom* to )
+{
+    vector< SubSurface* > subs = from->GetSubSurfVec();
+    for ( int i = 0; i < ( int )subs.size(); i++ )
+    {
+        string lastreset = IDMgr.ResetRemapID();
+
+        xmlNodePtr root = xmlNewNode( nullptr, ( const xmlChar * )"Vsp_Geometry" );
+        xmlNodePtr sub_node = xmlNewChild( root, nullptr, BAD_CAST "SubSurface", nullptr );
+        subs[i]->EncodeXml( sub_node );
+        IDMgr.PreRegisterIDs( root );
+
+        SubSurface* made = to->AddSubSurf( subs[i]->GetType(), -1 );
+        if ( made )
+        {
+            made->DecodeXml( sub_node );
+        }
+
+        xmlFreeNode( root );
+        IDMgr.ResetRemapID( lastreset );
+    }
+}
+
+// What a Geom owns apart from its attributes, handed to the Geom that takes its place.
+static void HandOverParts( Geom* from, Geom* to )
+{
+    from->m_GuiDraw.getTextureMgr()->HandTexturesTo( to->m_GuiDraw.getTextureMgr() );
+
+    from->HandSubSurfsTo( to );
+    from->HandFeaStructsTo( to );
+    from->HandCfdSourcesTo( to );
+
+    vector< string > step_children = from->GetStepChildIDVec();
+    for ( int i = 0; i < ( int )step_children.size(); i++ )
+    {
+        to->AddStepChildID( step_children[i] );
+    }
+}
+
+// What a Geom owns, handed to the Geom that takes its place, along with its children.  The Geom itself is deleted by
+// the caller.  Clones of it are made into full copies, so what they show does not change.
+static void HandOver( Vehicle* veh, Geom* from, Geom* to )
+{
+    HandOverParts( from, to );
+
+    from->HandAttributesTo( to );
+
+    vector< string > children = from->GetChildIDVec();
+    for ( int i = 0; i < ( int )children.size(); i++ )
+    {
+        Geom* child = veh->FindGeom( children[i] );
+        if ( child )
+        {
+            child->SetParentID( to->GetID() );
+            to->AddChildID( children[i] );
+        }
+        from->RemoveChildID( children[i] );
+    }
+}
+
+// A station of a fin set's planform: how far along the panel it is, where its leading edge is and its chord.
+struct FinStation
+{
+    double span;
+    double xle;
+    double chord;
+};
+
+// How a matrix turns and scales: negative where it reflects.
+static double LinearDet( const Matrix4d & m )
+{
+    const double* d = m.const_data();
+
+    vec3d c0( d[0], d[1], d[2] );
+    vec3d c1( d[4], d[5], d[6] );
+    vec3d c2( d[8], d[9], d[10] );
+
+    return dot( c0, cross( c1, c2 ) );
+}
+
+// Puts a Geom where a matrix says its shape goes.  A Geom is placed by a translation and rotations, so where the matrix
+// reflects the Geom flips its shape, in its own frame, as well.  It is set in absolute mode, which is the matrix, and
+// then put back to the mode it was to be in.
+static void PlaceByMatrix( Geom* g, const Matrix4d & total, int absrel )
+{
+    Matrix4d m = total;
+    int flip = 0;
+    if ( LinearDet( m ) < 0.0 )
+    {
+        Matrix4d ref;
+        ref.loadXYRef();
+        m.matMult( ref.data() );
+        flip = vsp::SYM_XY;
+    }
+
+    vec3d trans = m.getTranslation();
+    vec3d angles = m.getAngles();
+
+    g->m_AbsRelFlag = vsp::ABS;
+    g->m_XLoc = trans.x();
+    g->m_YLoc = trans.y();
+    g->m_ZLoc = trans.z();
+    g->m_XRot = angles.x();
+    g->m_YRot = angles.y();
+    g->m_ZRot = angles.z();
+    g->m_FlipFlag.Set( flip );
+    g->Update();
+
+    g->m_AbsRelFlag = absrel;
+    g->Update();
+}
+
+// Where a panel of a fin set is in the fin set's frame: its root is on the body at its roll, and it is turned to its
+// own direction, clockwise from the top.  A Wing's leading edge, at its origin, is at the fin set's first section's
+// leading edge, span0 along the panel from the root.
+static Matrix4d PanelMatrix( MdcFinGeom* fin, double xle, double span0, int p, double phi, double gam )
+{
+    double rr = fin->RootRadius( p ) + span0;
+    double rphi = phi * M_PI / 180.0;
+
+    Matrix4d panel;
+    panel.loadIdentity();
+    panel.translatef( xle, rr * sin( rphi ), rr * cos( rphi ) );
+    panel.rotateX( 90.0 - ( phi + gam ) );
+    return panel;
+}
+
+// A Wing with the sections of a fin set's first panel, the planform of the fin set, and no placement.  The sections
+// are inverted where the panel is reflected rather than rotated.  Its sweeps are the panel's, so the surface is the
+// panel's wherever a Wing's skinning gives the sections' shape between them as a fin set's does.  A root carried
+// into the body, buried sections before the root's, is a segment swept along its leading edge from the buried
+// section's to the root's.
+static WingGeom* MakeFinWing( Vehicle* veh, MdcFinGeom* fin, const vector< FinStation > & st, bool reflect,
+                              int buried )
+{
+    WingGeom* wing = dynamic_cast < WingGeom* > ( veh->FindGeom( veh->CreateGeom( GeomType( MS_WING_GEOM_TYPE, "Wing", true ) ) ) );
+    if ( !wing )
+    {
+        return nullptr;
+    }
+
+    PlaceBeside( veh, wing, fin, fin->GetID() );
+
+    //==== The Geom's own Parms ====//
+    // The fin set's symmetry and flip are carried by the matrices the panels are placed with.
+    wing->CopyMatchingVals( fin );
+    wing->m_Origin.Set( 0.0 );
+    wing->m_SymPlanFlag.Set( 0 );
+    wing->m_SymAxFlag.Set( 0 );
+    wing->m_FlipFlag.Set( 0 );
+
+    //==== The sections ====//
+    XSecSurf* fxss = fin->GetXSecSurf( 0 );
+    XSecSurf* wxss = wing->GetXSecSurf( 0 );
+    wxss->DeleteAllXSecs();
+
+    int nxsec = ( int )st.size();
+
+    for ( int i = 0; i < nxsec; i++ )
+    {
+        XSec* fxs = fxss->FindXSec( i );
+
+        wxss->AddXSec( fxs->GetXSecCurve()->GetType() );
+        WingSect* ws = dynamic_cast < WingSect* > ( wxss->FindXSec( i ) );
+
+        ws->GetXSecCurve()->CopyFrom( fxs->GetXSecCurve() );
+
+        // A fin set's section is turned over with the panel, so it is inverted where the panel is not reflected.
+        Parm* invert = ParmMgr.FindParm( ws->GetXSecCurve()->FindParm( "Invert" ) );
+        if ( invert )
+        {
+            if ( reflect )
+            {
+                invert->Set( 1.0 );
+            }
+            else
+            {
+                invert->Set( 0.0 );
+            }
+        }
+
+        ws->m_TipChord.Set( st[i].chord );
+        if ( i > 0 )
+        {
+            int k = i - 1;
+            double sta = 0.0;
+            double sweep = atan2( st[i].xle - st[k].xle, st[i].span - st[k].span ) * 180.0 / M_PI;
+            if ( k >= buried )
+            {
+                sta = fin->m_Sta[k - buried]->Get();
+                sweep = fin->m_Sweep[k - buried]->Get();
+            }
+
+            // The two locations along the chord sweeps are measured at must differ, so the secondary one is put well
+            // away from the one that is wanted before it is set.
+            double sec_sta = 1.0;
+            if ( std::abs( sec_sta - sta ) < 0.01 )
+            {
+                sec_sta = 0.5;
+            }
+            ws->m_SecSweepLoc.Set( sec_sta );
+
+            ws->m_RootChord.Set( st[k].chord );
+            ws->m_Span.Set( st[i].span - st[k].span );
+            ws->m_SweepLoc.Set( sta );
+            ws->m_Sweep.Set( sweep );
+            ws->m_Dihedral.Set( 0.0 );
+            ws->m_Twist.Set( 0.0 );
+
+            int tess = MdcFinGeom::BURIED_TESS_U;
+            if ( k >= buried )
+            {
+                tess = fin->m_SectTessU[k - buried]->Get();
+            }
+            ws->m_SectTessU.Set( tess );
+        }
+    }
+
+    wing->Update();
+
+    return wing;
+}
+
+// A Clone of a Wing that is placed on its own, with no symmetry of its own to copy, after the Geom given by after_id.
+static CloneGeom* MakeFinClone( Vehicle* veh, MdcFinGeom* fin, WingGeom* wing, const string & after_id )
+{
+    CloneGeom* clone = dynamic_cast < CloneGeom* > ( veh->FindGeom( veh->CreateGeom( GeomType( CLONE_GEOM_TYPE, "CLONE", true ) ) ) );
+    if ( !clone )
+    {
+        return nullptr;
+    }
+
+    PlaceBeside( veh, clone, fin, after_id );
+
+    clone->SetOriginalID( wing->GetID() );
+    clone->m_CloneSym.Set( false );
+    clone->m_AutoName.Set( false );
+
+    return clone;
+}
+
+// Gives a Geom the subsurfaces of the fin set that are on the panel it holds, those on all of them as well, a
+// subsurface on one panel being on the Geom's only surface.
+static void CopyFinSubSurfs( MdcFinGeom* fin, Geom* to, int panel )
+{
+    vector< SubSurface* > subs = fin->GetSubSurfVec();
+    for ( int i = 0; i < ( int )subs.size(); i++ )
+    {
+        int indx = subs[i]->m_MainSurfIndx();
+        if ( indx >= 0 && indx != panel )
+        {
+            continue;
+        }
+
+        string lastreset = IDMgr.ResetRemapID();
+
+        xmlNodePtr root = xmlNewNode( nullptr, ( const xmlChar * )"Vsp_Geometry" );
+        xmlNodePtr sub_node = xmlNewChild( root, nullptr, BAD_CAST "SubSurface", nullptr );
+        subs[i]->EncodeXml( sub_node );
+        IDMgr.PreRegisterIDs( root );
+
+        SubSurface* made = to->AddSubSurf( subs[i]->GetType(), -1 );
+        if ( made )
+        {
+            made->DecodeXml( sub_node );
+            if ( indx >= 0 )
+            {
+                made->m_MainSurfIndx.Set( 0 );
+            }
+        }
+
+        xmlFreeNode( root );
+        IDMgr.ResetRemapID( lastreset );
+    }
+}
+
 // A Fuselage numbers its order policies MONOTONIC, LOOP, FREE; a Stack FREE, LOOP.
 static int StackOrderPolicy( int fuse_policy )
 {
-    if ( fuse_policy == FuselageGeom::FUSE_LOOP )
+    if ( fuse_policy == FUSE_LOOP )
     {
-        return StackGeom::STACK_LOOP;
+        return STACK_LOOP;
     }
-    return StackGeom::STACK_FREE;
+    return STACK_FREE;
 }
 
 // A Stack places each cross section relative to the one before it, where a Fuselage places
@@ -2583,74 +3051,13 @@ string Vehicle::ConvertFuselageToStack( const string & fuse_id )
     stack->Update();
 
     //==== Placement ====//
-    // A Fuselage rotates about m_Center, a Stack about its origin.  The rotations are the same
-    // either way; only where the origin lands differs.  An absolute location names where the
-    // center is, so it differs whenever there is a center; a relative one only once there is a
-    // rotation to pivot.  The Stack's translation is read off the Fuselage's frame.
-    bool differs;
-    if ( fuse->m_AbsRelFlag() == vsp::ABS )
-    {
-        differs = true;
-    }
-    else
-    {
-        differs = fuse->m_XRelRot() != 0.0 || fuse->m_YRelRot() != 0.0 || fuse->m_ZRelRot() != 0.0;
-    }
-
-    if ( differs && fuse->m_Center.mag() != 0.0 )
-    {
-        if ( fuse->m_AbsRelFlag() == vsp::ABS )
-        {
-            vec3d trans = fuse->getModelMatrix().getTranslation();
-            stack->m_XLoc = trans.x();
-            stack->m_YLoc = trans.y();
-            stack->m_ZLoc = trans.z();
-        }
-        else
-        {
-            Matrix4d local = fuse->getAttachMatrix();
-            local.affineInverse();
-            local.matMult( fuse->getModelMatrix().data() );
-
-            vec3d trans = local.getTranslation();
-            stack->m_XRelLoc = trans.x();
-            stack->m_YRelLoc = trans.y();
-            stack->m_ZRelLoc = trans.z();
-        }
-
-        stack->Update();
-    }
+    MatchCenterPlacement( fuse, stack );
 
     //==== What is not a Parm ====//
     stack->SetName( fuse->GetName() );
+    CopyPresentation( fuse, stack );
 
-    vector< bool > sets = fuse->GetSetFlags();
-    for ( int i = 0; i < ( int )sets.size(); i++ )
-    {
-        stack->SetSetFlag( i, sets[i] );
-    }
-
-    vec3d color = fuse->GetColor();
-    stack->SetColor( color.x(), color.y(), color.z() );
-    stack->SetMaterial( *fuse->GetMaterial() );
-
-    stack->m_GuiDraw.SetDisplayType( fuse->m_GuiDraw.GetDisplayType() );
-    stack->m_GuiDraw.SetDrawType( fuse->m_GuiDraw.GetDrawType() );
-    stack->m_GuiDraw.SetDisplayChildrenFlag( fuse->m_GuiDraw.GetDisplayChildrenFlag() );
-    stack->m_GuiDraw.SetDispSubSurfFlag( fuse->m_GuiDraw.GetDispSubSurfFlag() );
-    stack->m_GuiDraw.SetDispFeatureFlag( fuse->m_GuiDraw.GetDispFeatureFlag() );
-
-    fuse->m_GuiDraw.getTextureMgr()->HandTexturesTo( stack->m_GuiDraw.getTextureMgr() );
-
-    fuse->HandSubSurfsTo( stack );
-    fuse->HandFeaStructsTo( stack );
-    fuse->HandCfdSourcesTo( stack );
-
-    vector< string > step_children = fuse->GetStepChildIDVec();
-    for ( int i = 0; i < ( int )step_children.size(); i++ )
-    {
-        stack->AddStepChildID( step_children[i] );
-    }
+    HandOverParts( fuse, stack );
 
     //==== Identities ====//
     stack->SwapIdentity( fuse );
@@ -2737,6 +3144,518 @@ string Vehicle::ConvertFuselageToStack( const string & fuse_id )
     ParmMgr.ClearUndo();
 
     return fuse_id;
+}
+
+// The unit tangent a skin condition of a section's station asks for: the angle and slew, in radians.
+static vec3d SkinTangent( SkinXSec* xs, double w, double angle, double slew )
+{
+    vec3d tangent;
+    vec3d normal;
+    xs->GetTanNormVec( w, -angle, -slew, tangent, normal );
+    return tangent;
+}
+
+// The angle and slew that give a station the direction wanted, found from where it is now.
+static void SolveSkinTangent( SkinXSec* xs, double w, const vec3d & want, double & angle, double & slew )
+{
+    const double h = 1.0e-6;
+
+    for ( int iter = 0; iter < 30; iter++ )
+    {
+        vec3d f = SkinTangent( xs, w, angle, slew ) - want;
+        if ( f.mag() < 1.0e-15 )
+        {
+            break;
+        }
+
+        vec3d fa = ( SkinTangent( xs, w, angle + h, slew ) - SkinTangent( xs, w, angle - h, slew ) ) * ( 0.5 / h );
+        vec3d fs = ( SkinTangent( xs, w, angle, slew + h ) - SkinTangent( xs, w, angle, slew - h ) ) * ( 0.5 / h );
+
+        double jaa = dot( fa, fa );
+        double jas = dot( fa, fs );
+        double jss = dot( fs, fs );
+        double det = jaa * jss - jas * jas;
+        if ( std::abs( det ) < 1.0e-18 )
+        {
+            break;
+        }
+
+        double ba = -dot( fa, f );
+        double bs = -dot( fs, f );
+        angle += ( ba * jss - bs * jas ) / det;
+        slew += ( jaa * bs - jas * ba ) / det;
+    }
+}
+
+// Shears the tangent condition of one side of a section at one of its four sides, so the direction it asks for is
+// the sheared direction, z raised by slope times the way it goes along x, and its strength is the sheared length.
+static void ShearSkinSide( SkinXSec* xs, int side, bool left, double slope )
+{
+    // Right, bottom, left, top; left side and then right side of the section; angle, slew, strength.
+    Parm* parms[4][2][3] = {
+        { { &xs->m_RightLAngle, &xs->m_RightLSlew, &xs->m_RightLStrength },
+          { &xs->m_RightRAngle, &xs->m_RightRSlew, &xs->m_RightRStrength } },
+        { { &xs->m_BottomLAngle, &xs->m_BottomLSlew, &xs->m_BottomLStrength },
+          { &xs->m_BottomRAngle, &xs->m_BottomRSlew, &xs->m_BottomRStrength } },
+        { { &xs->m_LeftLAngle, &xs->m_LeftLSlew, &xs->m_LeftLStrength },
+          { &xs->m_LeftRAngle, &xs->m_LeftRSlew, &xs->m_LeftRStrength } },
+        { { &xs->m_TopLAngle, &xs->m_TopLSlew, &xs->m_TopLStrength },
+          { &xs->m_TopRAngle, &xs->m_TopRSlew, &xs->m_TopRStrength } } };
+    BoolParm* slew_set[4][2] = {
+        { &xs->m_RightLSlewSet, &xs->m_RightRSlewSet },
+        { &xs->m_BottomLSlewSet, &xs->m_BottomRSlewSet },
+        { &xs->m_LeftLSlewSet, &xs->m_LeftRSlewSet },
+        { &xs->m_TopLSlewSet, &xs->m_TopRSlewSet } };
+
+    // The bottom and left sides take their slews with the sign changed.
+    double sign = 1.0;
+    if ( side == SkinXSec::SKIN_SIDE_BOTTOM || side == SkinXSec::SKIN_SIDE_LEFT )
+    {
+        sign = -1.0;
+    }
+
+    int ileft = 1;
+    if ( left )
+    {
+        ileft = 0;
+    }
+
+    Parm* angle = parms[side][ileft][0];
+    Parm* slew = parms[side][ileft][1];
+    Parm* strength = parms[side][ileft][2];
+
+    double w = side;
+    double scale = xs->GetScale();
+    double a = angle->Get() * M_PI / 180.0;
+    double s = sign * slew->Get() * M_PI / 180.0;
+
+    vec3d dir = SkinTangent( xs, w, a, s ) * ( strength->Get() * scale );
+    dir.set_z( dir.z() + slope * dir.x() );
+
+    double mag = dir.mag();
+    if ( mag < 1.0e-12 )
+    {
+        return;
+    }
+
+    SolveSkinTangent( xs, w, dir * ( 1.0 / mag ), a, s );
+
+    angle->Set( a * 180.0 / M_PI );
+    slew->Set( sign * s * 180.0 / M_PI );
+    strength->Set( mag / scale );
+    slew_set[side][ileft]->Set( true );
+}
+
+// An MDC_BOD is skinned through the cross sections of an XSecSurf as a Stack is, so each cross section is copied to a
+// Stack cross section, its skinning conditions with it, and set in absolute mode to exactly where the MDC_BOD put it.
+// Its camber lifts each station by the camber's value there, which is where the Stack's cross section goes; and its
+// nose is capped as it was, the camber across the nose being the shear the cap takes as its offset.
+//
+// Camber is also a lift of each point of the surface along the way between two stations, where a Stack's cross
+// sections can only be lifted at the stations.  The two agree where the surface between stations is determined by the
+// stations alone, and are a little apart where it is also determined by tangent conditions the lift tilts, which is
+// where an ogive aft body is cambered.
+//
+// Each section's tangent conditions are tilted by the camber's slope along the span they are for.  That is exact at
+// the four sides of the section, and a Stack blends it between them where the lift is a different blend, which is
+// the little that is left.
+string Vehicle::ConvertMdcBodToStack( const string & mdc_bod_id, bool replace_flag )
+{
+    MdcBodGeom* body = dynamic_cast < MdcBodGeom* > ( FindGeom( mdc_bod_id ) );
+    if ( !body )
+    {
+        return string();
+    }
+
+    Update();
+
+    XSecSurf* bxss = body->GetXSecSurf( 0 );
+    if ( !bxss || bxss->NumXSec() < 2 )
+    {
+        return string();
+    }
+    int nxsec = bxss->NumXSec();
+
+    StackGeom* stack = dynamic_cast < StackGeom* > ( FindGeom( CreateGeom( GeomType( STACK_GEOM_TYPE, "Stack", true ) ) ) );
+    if ( !stack )
+    {
+        return string();
+    }
+
+    PlaceBeside( this, stack, body, body->GetID() );
+
+    //==== The Geom's own Parms ====//
+    stack->CopyMatchingVals( body );
+
+    // A Stack's caps both take the cap tessellation, as the MDC_BOD's nose and base take the nose's.
+    stack->m_CapUMinTess.Set( body->m_NoseTessU() );
+    stack->Update();
+
+    //==== The cross sections, placed where the MDC_BOD put them, on its camber ====//
+    vector< double > camx;
+    vector< double > camz;
+    body->GetCamber( camx, camz );
+    bool cambered = false;
+    for ( int i = 0; i < ( int )camz.size(); i++ )
+    {
+        if ( camz[i] != 0.0 )
+        {
+            cambered = true;
+        }
+    }
+
+    XSecSurf* sxss = stack->GetXSecSurf( 0 );
+    sxss->DeleteAllXSecs();
+
+    for ( int i = 0; i < nxsec; i++ )
+    {
+        BareXSec* bxs = dynamic_cast < BareXSec* > ( bxss->FindXSec( i ) );
+
+        sxss->AddXSec( bxs->GetXSecCurve()->GetType() );
+        StackXSec* sxs = dynamic_cast < StackXSec* > ( sxss->FindXSec( i ) );
+
+        sxs->CopyFrom( bxs );
+
+        vec3d loc = bxs->GetLoc();
+        double z = loc.z();
+        if ( cambered )
+        {
+            z += VspSurf::CamberInterp( camx, camz, loc.x() );
+        }
+
+        sxs->m_XSAbsRelFlag = vsp::ABS;
+        sxs->m_XAbs = loc.x();
+        sxs->m_YAbs = loc.y();
+        sxs->m_ZAbs = z;
+        sxs->m_XRotateAbs = 0.0;
+        sxs->m_YRotateAbs = 0.0;
+        sxs->m_ZRotateAbs = 0.0;
+
+        // Each section's rows are those of the part of the body it ends.
+        sxs->m_SectTessU = body->SectTessU( std::max( i - 1, 0 ) );
+    }
+
+    stack->Update();
+
+    for ( int i = 0; i < nxsec; i++ )
+    {
+        StackXSec* sxs = dynamic_cast < StackXSec* > ( sxss->FindXSec( i ) );
+        sxs->m_XSAbsRelFlag = vsp::REL;
+    }
+
+    stack->Update();
+
+    //==== Skinning strengths ====//
+    // A strength is multiplied by its XSec's GetScale(), which for a custom cross section is one and for a Stack's
+    // is the distance between neighbouring section origins.
+    for ( int i = 0; i < nxsec; i++ )
+    {
+        BareXSec* bxs = dynamic_cast < BareXSec* > ( bxss->FindXSec( i ) );
+        StackXSec* sxs = dynamic_cast < StackXSec* > ( sxss->FindXSec( i ) );
+
+        double bscale = bxs->GetScale();
+        double sscale = sxs->GetScale();
+        if ( bscale != sscale )
+        {
+            sxs->ScaleTanStrengths( bscale / sscale );
+        }
+    }
+
+    //==== Camber across the span between sections ====//
+    // The camber lifts every point of the surface by its value where the point is, so a tangent that goes along x
+    // for some distance rises as well by the camber's slope, which is the shear of the tangent.  A section's tangent
+    // conditions are taken to the span they are for with the span's slope.
+    if ( cambered )
+    {
+        vector< double > slopes;
+        for ( int i = 0; i + 1 < nxsec; i++ )
+        {
+            double x0 = dynamic_cast < BareXSec* > ( bxss->FindXSec( i ) )->GetLoc().x();
+            double x1 = dynamic_cast < BareXSec* > ( bxss->FindXSec( i + 1 ) )->GetLoc().x();
+            double dz = VspSurf::CamberInterp( camx, camz, x1 ) - VspSurf::CamberInterp( camx, camz, x0 );
+            if ( std::abs( x1 - x0 ) > 1.0e-12 )
+            {
+                slopes.push_back( dz / ( x1 - x0 ) );
+            }
+            else
+            {
+                slopes.push_back( 0.0 );
+            }
+        }
+
+        for ( int i = 0; i < nxsec; i++ )
+        {
+            StackXSec* sxs = dynamic_cast < StackXSec* > ( sxss->FindXSec( i ) );
+
+            double slope_in = slopes[std::max( i - 1, 0 )];
+            double slope_out = slopes[std::min( i, nxsec - 2 )];
+            for ( int side = 0; side < SkinXSec::NUM_SKIN_SIDES; side++ )
+            {
+                ShearSkinSide( sxs, side, true, slope_in );
+                ShearSkinSide( sxs, side, false, slope_out );
+            }
+        }
+
+        stack->Update();
+    }
+
+    //==== The nose ====//
+    // The camber across the nose, from its tip to its base, is a shear of the cap along the surface's up direction
+    // in proportion to the distance along its axis, which is what the cap's offset is when it is set to shear.
+    if ( cambered )
+    {
+        double base_x = dynamic_cast < BareXSec* > ( bxss->FindXSec( 0 ) )->GetLoc().x();
+        double tip_x = base_x - body->m_CapUMinLengthDim();
+        double dz = VspSurf::CamberInterp( camx, camz, tip_x ) - VspSurf::CamberInterp( camx, camz, base_x );
+
+        stack->m_CapUMinRelFlag.Set( false );
+        stack->m_CapUMinOffsetDim.Set( dz );
+        stack->m_CapUMinShearFlag.Set( dz != 0.0 );
+        stack->Update();
+    }
+
+    //==== Placement ====//
+    MatchCenterPlacement( body, stack );
+
+    //==== What is not a Parm ====//
+    CopyPresentation( body, stack );
+
+    string stack_id = stack->GetID();
+
+    if ( replace_flag )
+    {
+        stack->SetName( body->GetName() );
+
+        HandOver( this, body, stack );
+
+        DeleteGeomVec( vector< string >( 1, body->GetID() ), vsp::CLONE_DELETE_REPLACE );
+    }
+    else
+    {
+        stack->SetName( body->GetName() + "_Stack" );
+
+        CopySubSurfs( body, stack );
+    }
+
+    SetGeomMapDirtyFlag( true );
+    Update();
+
+    return stack_id;
+}
+
+// A fin set's panels are skinned through the sections of an XSecSurf each, rolled and turned to where each lies.  The
+// first is a Wing, made of the stations of the fin set's planform and the sections' curves, and placed where the
+// panel is.  Each surface after it, a panel or a copy of one the fin set's symmetry makes, is a Clone of that Wing
+// placed where the surface is, and flipped where it is a reflection of the panel it copies or where the panel is
+// reflected rather than rotated from the first, which a section that is not symmetric top to bottom differs by.
+//
+// A Wing's skinning blends the sections' shape in proportion to their chords, where a fin set's blends the sections
+// themselves.  The two agree where the sections' shape does not change along the span, or the chord does not, and
+// are a little apart where both do.  A Wing's sweep stops at 89 degrees.
+vector< string > Vehicle::ConvertMdcFinToWing( const string & finset_id, bool replace_flag )
+{
+    MdcFinGeom* fin = dynamic_cast < MdcFinGeom* > ( FindGeom( finset_id ) );
+    if ( !fin )
+    {
+        return vector< string >();
+    }
+
+    Update();
+
+    int npanel = fin->GetNumXSecSurfs();
+    XSecSurf* fxss = fin->GetXSecSurf( 0 );
+    int nsurf = fin->GetNumTotalSurfs();
+    vector< Matrix4d > placed = fin->GetTransMatVec();
+    if ( npanel < 1 || !fxss || fxss->NumXSec() < 2 || nsurf < 1 || ( int )placed.size() != nsurf )
+    {
+        return vector< string >();
+    }
+
+    //==== The planform, as the panel's stations ====//
+    // A root carried into the body is a section before the root's.
+    int buried = 0;
+    if ( fin->RootDepth() > 0.0 )
+    {
+        buried = 1;
+    }
+    vector< FinStation > st;
+    for ( int i = 0; i < fxss->NumXSec(); i++ )
+    {
+        BareXSec* fxs = dynamic_cast < BareXSec* > ( fxss->FindXSec( i ) );
+
+        FinStation s;
+        if ( i < buried )
+        {
+            s.chord = fin->BuriedChord();
+        }
+        else
+        {
+            s.chord = fin->m_Chord[i - buried]->Get();
+        }
+        s.span = fxs->GetLoc().x();
+        s.xle = fxs->GetLoc().y() - 0.5 * s.chord;
+        st.push_back( s );
+    }
+
+    vector< double > phis;
+    vector< double > gams;
+    for ( int p = 0; p < npanel; p++ )
+    {
+        phis.push_back( fin->m_PhiF[p]->Get() );
+        gams.push_back( fin->m_Gam[p]->Get() );
+    }
+
+    bool reflect0 = MdcFinGeom::Reflected( phis[0] );
+
+    // Subsurfaces on one panel are given to the Geom that has it.
+    bool by_panel = false;
+    vector< SubSurface* > subs = fin->GetSubSurfVec();
+    for ( int i = 0; i < ( int )subs.size(); i++ )
+    {
+        if ( subs[i]->m_MainSurfIndx() >= 0 )
+        {
+            by_panel = true;
+        }
+    }
+
+    //==== The Wing and its Clones ====//
+    WingGeom* wing = MakeFinWing( this, fin, st, reflect0, buried );
+    if ( !wing )
+    {
+        return vector< string >();
+    }
+
+    vector< Geom* > geoms;
+    vector< int > panels;
+    geoms.push_back( wing );
+    panels.push_back( 0 );
+
+    int absrel = fin->m_AbsRelFlag();
+
+    Matrix4d first = placed[0];
+    Matrix4d panel = PanelMatrix( fin, st[0].xle, st[0].span, 0, phis[0], gams[0] );
+    first.matMult( panel.data() );
+    PlaceByMatrix( wing, first, absrel );
+
+    for ( int k = 1; k < nsurf; k++ )
+    {
+        int p = fin->GetMainSurfID( k );
+
+        Matrix4d total = placed[k];
+        panel = PanelMatrix( fin, st[0].xle, st[0].span, p, phis[p], gams[p] );
+        total.matMult( panel.data() );
+
+        if ( MdcFinGeom::Reflected( phis[p] ) != reflect0 )
+        {
+            Matrix4d ref;
+            ref.loadXYRef();
+            total.matMult( ref.data() );
+        }
+
+        CloneGeom* clone = MakeFinClone( this, fin, wing, geoms.back()->GetID() );
+        if ( !clone )
+        {
+            vector< string > made;
+            for ( int i = 0; i < ( int )geoms.size(); i++ )
+            {
+                made.push_back( geoms[i]->GetID() );
+            }
+            DeleteGeomVec( made );
+            SetGeomMapDirtyFlag( true );
+            Update();
+            return vector< string >();
+        }
+        PlaceByMatrix( clone, total, absrel );
+
+        geoms.push_back( clone );
+        panels.push_back( p );
+    }
+
+    //==== What is not a Parm ====//
+    for ( int i = 0; i < ( int )geoms.size(); i++ )
+    {
+        CopyPresentation( fin, geoms[i] );
+
+        string suffix;
+        if ( geoms.size() > 1 )
+        {
+            suffix = "_" + to_string( i + 1 );
+        }
+
+        if ( replace_flag )
+        {
+            geoms[i]->SetName( fin->GetName() + suffix );
+        }
+        else
+        {
+            geoms[i]->SetName( fin->GetName() + "_Wing" + suffix );
+        }
+    }
+
+    //==== Subsurfaces ====//
+    // A Clone shows its Wing's subsurfaces, which are all of the fin set's unless some are on one panel, and then
+    // each Geom has its own.
+    if ( by_panel )
+    {
+        for ( int i = 1; i < ( int )geoms.size(); i++ )
+        {
+            CloneGeom* clone = dynamic_cast < CloneGeom* > ( geoms[i] );
+            if ( clone )
+            {
+                clone->m_CloneSubSurfs.Set( false );
+            }
+            CopyFinSubSurfs( fin, geoms[i], panels[i] );
+        }
+    }
+
+    vector< string > geom_ids;
+    for ( int i = 0; i < ( int )geoms.size(); i++ )
+    {
+        geom_ids.push_back( geoms[i]->GetID() );
+    }
+
+    if ( replace_flag )
+    {
+        HandOver( this, fin, wing );
+
+        // What the Wing was handed that is on another panel is on that panel's Geom.
+        vector< SubSurface* > held = wing->GetSubSurfVec();
+        for ( int i = ( int )held.size() - 1; i >= 0; i-- )
+        {
+            if ( held[i]->m_MainSurfIndx() > 0 )
+            {
+                wing->DelSubSurf( i );
+            }
+        }
+
+        // A structure or a mesh source on another of the fin set's surfaces is on a surface the Wing does not have.
+        for ( int i = ( int )wing->GetFeaStructVec().size() - 1; i >= 0; i-- )
+        {
+            if ( wing->GetFeaStructVec()[i]->GetFeaStructMainSurfIndx() > 0 )
+            {
+                wing->DeleteFeaStruct( i );
+            }
+        }
+        for ( int i = ( int )wing->GetCfdMeshMainSourceVec().size() - 1; i >= 0; i-- )
+        {
+            if ( wing->GetCfdMeshMainSourceVec()[i]->m_MainSurfIndx() > 0 )
+            {
+                wing->SetCurrSourceID( i );
+                wing->DelCurrSource();
+            }
+        }
+
+        DeleteGeomVec( vector< string >( 1, fin->GetID() ), vsp::CLONE_DELETE_REPLACE );
+    }
+    else
+    {
+        CopyFinSubSurfs( fin, wing, 0 );
+    }
+
+    SetGeomMapDirtyFlag( true );
+    Update();
+
+    return geom_ids;
 }
 
 void Vehicle::DeleteGeom( const string & geom_id )
@@ -3323,6 +4242,7 @@ xmlNodePtr Vehicle::EncodeXml( xmlNodePtr & node, int set )
     m_CfdGridDensity.EncodeXml( node );
     StructureMgr.EncodeXml( node );
     GeometryAnalysisMgr.EncodeXml( node );
+    ResultsPlotMgr.EncodeXml( node );
     m_ClippingMgr.EncodeXml( node );
     WaveDragMgr.EncodeXml( node );
     ParasiteDragMgr.EncodeXml( node );
@@ -3424,13 +4344,14 @@ xmlNodePtr Vehicle::DecodeXml( xmlNodePtr & node )
     xmlNodePtr setnamenode = XmlUtil::GetNode( node, "SetNames", 0 );
     if ( setnamenode )
     {
-        int num = XmlUtil::GetNumNames( setnamenode, "Set" );
+        vector< xmlNodePtr > name_nodes = XmlUtil::GetNodes( setnamenode, "Set" );
+        int num = ( int )name_nodes.size();
 
         SetNumUserSets( num - SET_FIRST_USER );
 
         for ( int i = 0; i < num; i++ )
         {
-            xmlNodePtr namenode = XmlUtil::GetNode( setnamenode, "Set", i );
+            xmlNodePtr namenode = name_nodes[i];
             if ( namenode )
             {
                 string name = XmlUtil::ExtractString( namenode );
@@ -3450,10 +4371,11 @@ xmlNodePtr Vehicle::DecodeXml( xmlNodePtr & node )
         int def_int = -1;
         string def_str = string();
 
-        int num_set_colls = XmlUtil::GetNumNames( set_attr_node, "Set" );
+        vector< xmlNodePtr > set_nodes = XmlUtil::GetNodes( set_attr_node, "Set" );
+        int num_set_colls = ( int )set_nodes.size();
         for ( int i = 0; i < num_set_colls; i++ )
         {
-            xmlNodePtr set_node = XmlUtil::GetNode( set_attr_node, "Set", i );
+            xmlNodePtr set_node = set_nodes[i];
             if ( set_node )
             {
                 string set_name = XmlUtil::FindStringProp( set_node, "SetName", def_str );
@@ -3488,10 +4410,11 @@ xmlNodePtr Vehicle::DecodeXmlGeomsOnly( xmlNodePtr & node )
         MeasureMgr.DecodeXml( vehicle_node );
 
         vector< Geom* > add_geom_vec;
-        int num = XmlUtil::GetNumNames( vehicle_node, "Geom" );
+        vector< xmlNodePtr > geom_nodes = XmlUtil::GetNodes( vehicle_node, "Geom" );
+        int num = ( int )geom_nodes.size();
         for ( int i = 0 ; i < num ; i++ )
         {
-            xmlNodePtr geom_node = XmlUtil::GetNode( vehicle_node, "Geom", i );
+            xmlNodePtr geom_node = geom_nodes[i];
             if ( geom_node )
             {
                 xmlNodePtr base_node = XmlUtil::GetNode( geom_node, "GeomBase", 0 );
@@ -3531,6 +4454,7 @@ xmlNodePtr Vehicle::DecodeXmlGeomsOnly( xmlNodePtr & node )
     ModeMgr.DecodeXml( node );
     StructureMgr.DecodeXml( node );
     GeometryAnalysisMgr.DecodeXml( node );
+    ResultsPlotMgr.DecodeXml( node );
 
     return vehicle_node;
 }
@@ -3558,35 +4482,9 @@ bool Vehicle::WriteXMLFile( const string & file_name, int set )
     return true;
 }
 
-//==== Register the identities in the trees read into newly made objects ====//
-// A file's Geoms are always created fresh, so an ID inside one may move and a reference to it
-// has to follow.  The Vehicle and the settings containers decode into the objects that already
-// hold their IDs, so they keep them and are left out.
-static void PreRegisterNewObjectIDs( xmlNodePtr node )
-{
-    xmlNodePtr vehicle_node = XmlUtil::GetNode( node, "Vehicle", 0 );
-    if ( vehicle_node )
-    {
-        int num = XmlUtil::GetNumNames( vehicle_node, "Geom" );
-        for ( int i = 0 ; i < num ; i++ )
-        {
-            xmlNodePtr geom_node = XmlUtil::GetNode( vehicle_node, "Geom", i );
-            if ( geom_node )
-            {
-                IDMgr.PreRegisterIDs( geom_node );
-            }
-        }
-    }
-}
-
 //==== Read File ====//
-int Vehicle::ReadXMLFile( const string & file_name )
+int Vehicle::ReadXMLFile( const string & file_name, bool replace_model )
 {
-    string lastreset = IDMgr.ResetRemapID();
-
-    // Disable link updates when until all geoms are loaded
-    LinkMgr.SetFreezeUpdateFlag( true );
-
     //==== Read Xml File ====//
     xmlDocPtr doc;
 
@@ -3634,9 +4532,23 @@ int Vehicle::ReadXMLFile( const string & file_name )
         return 4;
     }
 
-    // Register the Geoms before reading any of them, so a reference into one resolves whichever
-    // order the file lists it and the thing it names.
-    PreRegisterNewObjectIDs( root );
+    // The file is a model, so the current one can now be replaced.
+    if ( replace_model )
+    {
+        int file_version = m_FileOpenVersion;
+        Renew();
+        SetVSP3FileName( file_name );
+        m_FileOpenVersion = file_version;
+    }
+
+    string lastreset = IDMgr.ResetRemapID();
+
+    // Disable link updates until all geoms are loaded
+    LinkMgr.SetFreezeUpdateFlag( true );
+
+    // Register every identity in the file before reading any of it, so a reference resolves
+    // whichever order the file lists it and the thing it names.
+    IDMgr.PreRegisterIDs( root );
 
     //==== Decode Vehicle from document ====//
     DecodeXml( root );
@@ -3658,7 +4570,6 @@ int Vehicle::ReadXMLFile( const string & file_name )
 //==== Read File ====//
 int Vehicle::ReadXMLFileGeomsOnly( const string & file_name )
 {
-    string lastreset = IDMgr.ResetRemapID();
 
     //==== Read Xml File ====//
     xmlDocPtr doc;
@@ -3707,11 +4618,13 @@ int Vehicle::ReadXMLFileGeomsOnly( const string & file_name )
         return 4;
     }
 
+    string lastreset = IDMgr.ResetRemapID();
+
     //==== Decode Vehicle from document ====//
 
-    // Register the Geoms before reading any of them, so a reference into one resolves whichever
-    // order the file lists it and the thing it names.
-    PreRegisterNewObjectIDs( root );
+    // Register every identity in the file before reading any of it, so a reference resolves
+    // whichever order the file lists it and the thing it names.
+    IDMgr.PreRegisterIDs( root );
 
     DecodeXmlGeomsOnly( root );
 
@@ -5395,10 +6308,143 @@ void Vehicle::WritePovRayFile( const string & file_name, int write_set, bool use
     fclose( pov_file );
 }
 
-void Vehicle::FetchXFerSurfs( const vector < string > & geomvec, vector< XferSurf > &xfersurfs, int n_ref, bool splitjoin )
+// One surface of one Geom to hand over to a mesher, with everything asked of its Geom.
+struct XFerSurfTask
+{
+    const VspSurf* m_Surf = nullptr;
+    string m_GeomID;
+    string m_Name;
+    int m_MainSurfID = 0;
+    int m_Comp = 0;
+    int m_CopyIndx = 0;
+    int m_SurfNum = 0;
+    bool m_CapUMin = false;
+    bool m_CapUMax = false;
+    vector < double > m_UTess;
+    vector < double > m_WTess;
+};
+
+static XFerSurfTask MakeXFerSurfTask( Geom* geom, const VspSurf* surf, int j, int icomp, int n_ref )
+{
+    XFerSurfTask t;
+    t.m_Surf = surf;
+    t.m_GeomID = geom->GetID();
+    t.m_Name = geom->GetName();
+    t.m_MainSurfID = geom->GetMainSurfID( j );
+    t.m_Comp = icomp;
+    t.m_CopyIndx = geom->GetSurfCopyIndx( j );
+    t.m_SurfNum = j;
+    t.m_CapUMin = geom->GetCapUMinSuccess( t.m_MainSurfID );
+    t.m_CapUMax = geom->GetCapUMaxSuccess( t.m_MainSurfID );
+    geom->GetUWTessSurf( j, t.m_UTess, t.m_WTess, n_ref );
+    return t;
+}
+
+// Split each surface for the mesher, on nthread threads.  A surface is split only through its
+// own data, and each one's pieces are gathered in turn, so the list comes out as it would from
+// one thread.
+static void RunXFerSurfTasks( const vector < XFerSurfTask > &tasks, vector< XferSurf > &xfersurfs,
+                              bool splitjoin, bool symcut, bool cfdcaps, int nthread )
+{
+    int n = ( int )tasks.size();
+    vector < vector < XferSurf > > out( n );
+
+    std::function < void( int ) > body = [&]( int k )
+    {
+        const XFerSurfTask &t = tasks[k];
+        t.m_Surf->FetchXFerSurf( t.m_GeomID, t.m_Name, t.m_MainSurfID, t.m_Comp, t.m_CopyIndx, t.m_SurfNum, out[k],
+                                 std::vector< double >(), std::vector< double >(), t.m_UTess, t.m_WTess,
+                                 t.m_CapUMin, t.m_CapUMax, splitjoin, symcut, cfdcaps );
+    };
+
+    if ( nthread > n )
+    {
+        nthread = n;
+    }
+
+    if ( nthread > 1 )
+    {
+        std::atomic < int > next( 0 );
+        std::exception_ptr err;
+        std::mutex errmutex;
+        vector < std::thread > pool;
+
+        try
+        {
+            for ( int i = 0 ; i < nthread ; i++ )
+            {
+                pool.push_back( std::thread( [&]()
+                {
+                    while ( true )
+                    {
+                        int k = next++;
+                        if ( k >= n )
+                        {
+                            break;
+                        }
+
+                        try
+                        {
+                            body( k );
+                        }
+                        catch ( ... )
+                        {
+                            std::lock_guard < std::mutex > lock( errmutex );
+                            if ( !err )
+                            {
+                                err = std::current_exception();
+                            }
+                            next = n;
+                        }
+                    }
+                } ) );
+            }
+        }
+        catch ( ... )
+        {
+            next = n;
+            err = std::current_exception();
+        }
+
+        for ( int i = 0 ; i < ( int )pool.size() ; i++ )
+        {
+            pool[i].join();
+        }
+
+        if ( err )
+        {
+            std::rethrow_exception( err );
+        }
+    }
+    else
+    {
+        for ( int k = 0 ; k < n ; k++ )
+        {
+            body( k );
+        }
+    }
+
+    size_t ntotal = xfersurfs.size();
+    for ( int k = 0 ; k < n ; k++ )
+    {
+        ntotal += out[k].size();
+    }
+    xfersurfs.reserve( ntotal );
+    for ( int k = 0 ; k < n ; k++ )
+    {
+        for ( int i = 0 ; i < ( int )out[k].size() ; i++ )
+        {
+            xfersurfs.push_back( std::move( out[k][i] ) );
+        }
+    }
+}
+
+void Vehicle::FetchXFerSurfs( const vector < string > & geomvec, vector< XferSurf > &xfersurfs, int n_ref, bool splitjoin, bool symcut, bool cfdcaps,
+                              int nthread )
 {
     vector< Geom* > geom_vec = FindGeomVec( geomvec );
 
+    vector < XFerSurfTask > tasks;
     int icomp = 0;
     for ( int i = 0 ; i < ( int )geom_vec.size() ; i++ )
     {
@@ -5408,21 +6454,23 @@ void Vehicle::FetchXFerSurfs( const vector < string > & geomvec, vector< XferSur
 
         for ( int j = 0; j < num_surf; j++ )
         {
-            vector < double > utess, wtess;
-            geom_vec[i]->GetUWTessSurf( j, utess, wtess, n_ref );
-
-            (*surf_vec_ptr)[j].FetchXFerSurf( geom_vec[i]->GetID(), geom_vec[i]->GetName(), geom_vec[i]->GetMainSurfID( j ), icomp, geom_vec[i]->GetSurfCopyIndx( j ), j, xfersurfs, std::vector< double >(), std::vector< double >(), utess, wtess,
-                                                 geom_vec[i]->GetCapUMinSuccess( geom_vec[i]->GetMainSurfID( j ) ),
-                                                 geom_vec[i]->GetCapUMaxSuccess( geom_vec[i]->GetMainSurfID( j ) ), splitjoin );
+            tasks.push_back( MakeXFerSurfTask( geom_vec[i], &( *surf_vec_ptr )[j], j, icomp, n_ref ) );
             icomp++;
         }
     }
+
+    RunXFerSurfTasks( tasks, xfersurfs, splitjoin, symcut, cfdcaps, nthread );
 }
 
-void Vehicle::FetchXFerSurfs(int normal_set, int degen_set, vector< XferSurf > &xfersurfs, int n_ref, bool splitjoin )
+void Vehicle::FetchXFerSurfs(int normal_set, int degen_set, vector< XferSurf > &xfersurfs, int n_ref, bool splitjoin, bool symcut, bool cfdcaps,
+                             int nthread )
 {
     vector< Geom* > geom_vec = FindGeomVec( GetGeomVec() );
 
+    // The degenerate surfaces asked for are copies, kept here until they are split.
+    std::list < vector < VspSurf > > degen_surfs;
+
+    vector < XFerSurfTask > tasks;
     int icomp = 0;
     for ( int i = 0 ; i < ( int )geom_vec.size() ; i++ )
     {
@@ -5432,31 +6480,43 @@ void Vehicle::FetchXFerSurfs(int normal_set, int degen_set, vector< XferSurf > &
         {
             int num_surf = geom_vec[i]->GetNumTotalSurfs();
 
-            vector<VspSurf> surf_vec;
-            const vector<VspSurf> *surf_vec_ptr = nullptr;
-
             if ( innormalset )
             {
-                surf_vec_ptr = geom_vec[i]->GetSurfVecPtr();
+                const vector<VspSurf> *surf_vec_ptr = geom_vec[i]->GetSurfVecPtr();
+
+                for ( int j = 0; j < num_surf; j++ )
+                {
+                    tasks.push_back( MakeXFerSurfTask( geom_vec[i], &( *surf_vec_ptr )[j], j, icomp, n_ref ) );
+                    icomp++;
+                }
             }
             else // indegenset
             {
-                surf_vec = geom_vec[i]->GetDegenSurfVec();
-                surf_vec_ptr = &surf_vec;
-            }
+                degen_surfs.push_back( geom_vec[i]->GetDegenSurfVec() );
+                const vector<VspSurf> &degen_vec = degen_surfs.back();
 
-            for ( int j = 0; j < num_surf; j++ )
-            {
-                vector < double > utess, wtess;
-                geom_vec[i]->GetUWTessSurf( j, utess, wtess, n_ref );
+                // A wing surface gives one camber surface; any other surface gives two plates, in turn.
+                int idegen = 0;
+                for ( int j = 0; j < num_surf; j++ )
+                {
+                    int nplate = 2;
+                    if ( geom_vec[i]->GetSurfPtr( j )->GetSurfType() == vsp::WING_SURF )
+                    {
+                        nplate = 1;
+                    }
 
-                (*surf_vec_ptr)[j].FetchXFerSurf( geom_vec[i]->GetID(), geom_vec[i]->GetName(), geom_vec[i]->GetMainSurfID( j ), icomp, geom_vec[i]->GetSurfCopyIndx( j ), j, xfersurfs, std::vector< double >(), std::vector< double >(), utess, wtess,
-                                                 geom_vec[i]->GetCapUMinSuccess( geom_vec[i]->GetMainSurfID( j ) ),
-                                                 geom_vec[i]->GetCapUMaxSuccess( geom_vec[i]->GetMainSurfID( j ) ), splitjoin );
-                icomp++;
+                    for ( int k = 0; k < nplate; k++ )
+                    {
+                        tasks.push_back( MakeXFerSurfTask( geom_vec[i], &degen_vec[idegen], j, icomp, n_ref ) );
+                        idegen++;
+                        icomp++;
+                    }
+                }
             }
         }
     }
+
+    RunXFerSurfTasks( tasks, xfersurfs, splitjoin, symcut, cfdcaps, nthread );
 }
 
 void Vehicle::WriteSTEPFile( const string & file_name, int write_set, bool useMode, const string &modeID )
@@ -5879,7 +6939,7 @@ void Vehicle::WriteAirfoilFile( const string &file_name, int write_set, bool use
     }
     else
     {
-        m_AFFileDir = PathToCWD();
+        m_AFFileDir = PathToCWD() + "/";
     }
     fprintf( meta_fid, "Airfoil File Directory, %s\n\n", m_AFFileDir.c_str() );
 
@@ -6685,7 +7745,7 @@ vector < vec3d > Vehicle::ControlSurfaceHingeLine( const string & id, int isurf 
 
     if ( cs )
     {
-        string gid = cs->GetParentContainer();
+        string gid = cs->GetCompID();
         Geom *g = FindGeom( gid );
         if ( g )
         {
@@ -6830,11 +7890,11 @@ void Vehicle::WriteControlSurfaceFile( const string & file_name, const vector < 
                         fprintf( csf_file, "Surface #:    %d\n", isurf );
                         fprintf( csf_file, "Part #:       %d\n", part );
 
-                        if ( cs->m_SurfType() == SSControlSurf::UPPER_SURF )
+                        if ( cs->m_SurfType() == SS_CONTROL_UPPER_SURF )
                         {
                             fprintf( csf_file, "1 Upper\n" );
                         }
-                        else if ( cs->m_SurfType() == SSControlSurf::LOWER_SURF )
+                        else if ( cs->m_SurfType() == SS_CONTROL_LOWER_SURF )
                         {
                             fprintf( csf_file, "1 Lower\n" );
                         }
@@ -6978,21 +8038,22 @@ vector< vector < vec3d > > Vehicle::GetVehProjectionLines( int view, const vec3d
     return PathVec;
 }
 
-void Vehicle::AddLinkableContainers( vector< string > & linkable_container_vec )
+void Vehicle::AddTopContainerIDs( vector< string > & container_ids )
 {
-    ParmContainer::AddLinkableContainers( linkable_container_vec );
+    ParmContainer::AddTopContainerIDs( container_ids );
 
     //==== Add Geom Containers ====//
     vector< string > geom_id_vec = GetGeomVec();
     vector< Geom* > geom_vec = FindGeomVec( geom_id_vec );
     for ( int i = 0 ; i < ( int )geom_vec.size() ; i++ )
     {
-        geom_vec[i]->AddLinkableContainers( linkable_container_vec );
+        geom_vec[i]->AddTopContainerIDs( container_ids );
     }
 
-    m_ClippingMgr.AddLinkableContainers( linkable_container_vec );
-    StructureMgr.AddLinkableContainers( linkable_container_vec );
-    GeometryAnalysisMgr.AddLinkableContainers( linkable_container_vec );
+    m_ClippingMgr.AddTopContainerIDs( container_ids );
+    StructureMgr.AddTopContainerIDs( container_ids );
+    GeometryAnalysisMgr.AddTopContainerIDs( container_ids );
+    ResultsPlotMgr.AddTopContainerIDs( container_ids );
 }
 
 void Vehicle::UpdateBBox()
@@ -7780,17 +8841,14 @@ string Vehicle::ImportFile( const string & file_name, int file_type )
         }
 
         //==== Read first Line of file and compare against expected header ====//
-        fscanf( fp, "%255s INPUT FILE\n\n", str );
-        if ( strcmp( "HERMITE", str ) != 0 )
+        if ( fscanf( fp, "%255s INPUT FILE\n\n", str ) != 1 || strcmp( "HERMITE", str ) != 0 )
         {
             fclose ( fp );
             return id;
         }
         //==== Read in number of components ====//
-        int num_comps;
-        fscanf( fp, " NUMBER OF COMPONENTS = %d\n", &num_comps );
-
-        if ( num_comps <= 0 )
+        int num_comps = 0;
+        if ( fscanf( fp, " NUMBER OF COMPONENTS = %d\n", &num_comps ) != 1 || num_comps <= 0 )
         {
             fclose ( fp );
             return id;
@@ -8029,11 +9087,12 @@ string Vehicle::ImportV2File( const string & file_name )
     {
 
         xmlNodePtr comp_list_node = node;
-        int num_comps = XmlUtil::GetNumNames( comp_list_node, "Component" );
+        vector< xmlNodePtr > comp_nodes = XmlUtil::GetNodes( comp_list_node, "Component" );
+        int num_comps = ( int )comp_nodes.size();
 
         for ( int i = 0 ; i < num_comps ; i++ )
         {
-            xmlNodePtr comp_node = XmlUtil::GetNode( comp_list_node, "Component", i );
+            xmlNodePtr comp_node = comp_nodes[i];
 
             node = XmlUtil::GetNode( comp_node, "Type", 0 );
 

@@ -117,25 +117,6 @@ xmlNodePtr NGonMeshGeom::DecodeXml( xmlNodePtr & node )
     return ngon_node;
 }
 
-void NGonMeshGeom::SplitLEGeom()
-{
-    PGMesh *pgm = m_PGMulti.GetActiveMesh();
-    // Make vector copy of list so faces can be removed from list without invalidating active list iterator.
-    vector< PGFace* > fVec( pgm->m_FaceList.begin(), pgm->m_FaceList.end() );
-
-    for ( int i = 0; i < fVec.size(); i++ )
-    {
-        PGFace *f = fVec[i];
-
-        PGEdge *e = NULL;
-        PGNode *n = f->FindDoubleBackNode( e );
-        if ( n )
-        {
-            pgm->SplitFaceFromDoubleBackNode( f, e, n );
-        }
-    }
-}
-
 void NGonMeshGeom::Triangulate()
 {
     PGMesh *pgm = m_PGMulti.GetActiveMesh();
@@ -362,8 +343,11 @@ void NGonMeshGeom::UpdateDrawObj()
     }
 }
 
+// Debug labels at each face's center: jref, kref and region.  Set true to draw them.
+static const bool DRAW_FACE_LABELS = false;
+
 // The wakes and the mesh defects (edges with too few or too many faces, co-linear loops,
-// nodes that double back), placed by placer.
+// nodes that double back), placed by placer, and the debug face labels when they are drawn.
 void NGonMeshGeom::BuildMarkerDrawObjs( Geom* placer, vector< DrawObj > &marker_vec )
 {
     PGMeshRole* source = Geom::CastTo< PGMeshRole >( placer );
@@ -381,30 +365,20 @@ void NGonMeshGeom::BuildMarkerDrawObjs( Geom* placer, vector< DrawObj > &marker_
     int nbwake = pgm->m_BodyWakeVec.size();
     int nbpwake = pgm->m_BodyNodeWakeVec.size();
 
-    marker_vec.resize( nwwake + nbwake + nbpwake + NUM_NGON_DEFECT_MARKERS );
+    int nlabel = 0;
+    if ( DRAW_FACE_LABELS )
+    {
+        nlabel = pgm->m_FaceList.size();
+    }
 
-    // Calculate constants for color sequence.
-    const int ncgrp = nwwake + nbwake + nbpwake; // Number of basic colors
-    const int ncstep = 1;
-    const double nctodeg = 360.0/(ncgrp*ncstep);
+    marker_vec.resize( nwwake + nbwake + nbpwake + NUM_NGON_DEFECT_MARKERS + nlabel );
 
     int iwake = 0;
     for ( int iwwake = 0; iwwake < nwwake + nbwake; iwwake++, iwake++ )
     {
         DrawObj &wake_do = marker_vec[ iwake ];
 
-        // Color sequence -- go around color wheel ncstep times with slight
-        // offset from ncgrp basic colors.
-        // Note, (cnt/ncgrp) uses integer division resulting in floor.
-        double deg = 0 + ( ( iwake % ncgrp ) * ncstep + ( iwake / ncgrp ) ) * nctodeg;
-
-        if ( deg > 360 )
-        {
-            deg = (int)deg % 360;
-        }
-
-        vec3d rgb = wake_do.ColorWheel( deg );
-        rgb.normalize();
+        vec3d rgb = DrawObj::TagColor( iwake );
 
         wake_do.m_Type = DrawObj::VSP_LINE_STRIP;
         wake_do.m_LineWidth = 5;
@@ -441,18 +415,7 @@ void NGonMeshGeom::BuildMarkerDrawObjs( Geom* placer, vector< DrawObj > &marker_
     {
         DrawObj &node_do = marker_vec[ iwake ];
 
-        // Color sequence -- go around color wheel ncstep times with slight
-        // offset from ncgrp basic colors.
-        // Note, (cnt/ncgrp) uses integer division resulting in floor.
-        double deg = 0 + ( ( iwake % ncgrp ) * ncstep + ( iwake / ncgrp ) ) * nctodeg;
-
-        if ( deg > 360 )
-        {
-            deg = (int)deg % 360;
-        }
-
-        vec3d rgb = node_do.ColorWheel( deg );
-        rgb.normalize();
+        vec3d rgb = DrawObj::TagColor( iwake );
 
         node_do.m_Type = DrawObj::VSP_POINTS;
         node_do.m_PointSize = 8;
@@ -539,13 +502,44 @@ void NGonMeshGeom::BuildMarkerDrawObjs( Geom* placer, vector< DrawObj > &marker_
         double_back.m_PntVec.push_back( trans.xform( pgm->m_DoubleBackNode[i]->m_Pt->m_Pnt ) );
     }
     double_back.m_GeomChanged = true;
+
+    int ilabel = iwake + NUM_NGON_DEFECT_MARKERS;
+    for ( list< PGFace* >::iterator f = pgm->m_FaceList.begin() ; f != pgm->m_FaceList.end() && ilabel < ( int )marker_vec.size(); ++f, ++ilabel )
+    {
+        DrawObj &label = marker_vec[ ilabel ];
+        vec3d norm = trans.xformnorm( ( *f )->m_Nvec );
+
+        label.m_GeomID = placer->GetID() + "_Probe_" + to_string( ilabel );
+        label.m_Type = DrawObj::VSP_PROBE;
+        label.m_Screen = DrawObj::VSP_MAIN_SCREEN;
+        label.m_TextColor = vec3d( 0, 0, 0 );
+        label.m_TextSize = 1;
+
+        label.m_VisibleDirFlag = true;
+        label.m_VisibleDirBothFlag = false;
+        label.m_VisTol = 89.0;
+        label.m_VisibleDir = norm;
+
+        label.m_Probe.Step = DrawObj::VSP_PROBE_STEP_COMPLETE;
+        label.m_Probe.Pt = trans.xform( ( *f )->ComputeCenter() );
+        label.m_Probe.Norm = norm;
+        label.m_Probe.Len = 0.01;
+        label.m_GeomChanged = true;
+
+        char str[255];
+        snprintf( str, sizeof( str ), "j%d, k%d, %d", ( *f )->m_jref, ( *f )->m_kref, ( *f )->m_Region );
+        label.m_Probe.Label = string( str );
+    }
 }
 
-// The wakes, or the defects in their place -- this Geom's switch says which.
+// The wakes, or the defects in their place -- this Geom's switch says which.  The debug face
+// labels show whenever the Geom does.
 void NGonMeshGeom::SetMarkerVisibility( Geom* placer, vector< DrawObj > &marker_vec )
 {
     bool visible = placer->GetSetFlag( vsp::SET_SHOWN );
-    int nwake = ( int )marker_vec.size() - NUM_NGON_DEFECT_MARKERS;
+
+    PGMesh *pgm = m_PGMulti.GetActiveMesh();
+    int nwake = pgm->m_WingWakeVec.size() + pgm->m_BodyWakeVec.size() + pgm->m_BodyNodeWakeVec.size();
 
     for ( int i = 0; i < ( int )marker_vec.size(); i++ )
     {
@@ -553,9 +547,13 @@ void NGonMeshGeom::SetMarkerVisibility( Geom* placer, vector< DrawObj > &marker_
         {
             marker_vec[i].m_Visible = !m_ShowNonManifoldEdges() && visible;
         }
-        else
+        else if ( i < nwake + NUM_NGON_DEFECT_MARKERS )
         {
             marker_vec[i].m_Visible = m_ShowNonManifoldEdges() && visible;
+        }
+        else
+        {
+            marker_vec[i].m_Visible = visible;
         }
     }
 }
@@ -577,51 +575,14 @@ void PGMeshRole::LoadPGDrawObjs( vector < DrawObj > &draw_obj_vec, int drawtype,
         return;
     }
 
-    // Calculate constants for color sequence.
-    const int ncgrp = 6; // Number of basic colors
-    const int ncstep = (int)ceil((double)num_uniq_tags/(double)ncgrp);
-    const double nctodeg = 360.0/(ncgrp*ncstep);
-
     for ( int i = 0 ; i < num_uniq_tags ; i++ )
     {
-        // Color sequence -- go around color wheel ncstep times with slight
-        // offset from ncgrp basic colors.
-        // Note, (cnt/ncgrp) uses integer division resulting in floor.
-        double deg = 0 + ( ( i % ncgrp ) * ncstep + ( i / ncgrp ) ) * nctodeg;
-
-        if ( deg > 360 )
-        {
-            deg = (int)deg % 360;
-        }
-
-        vec3d rgb = draw_obj_vec[i].ColorWheel( deg );
-        rgb.normalize();
+        vec3d rgb = DrawObj::TagColor( i );
 
         for ( int j = 0; j < 2; j++ )
         {
             int k = j * num_uniq_tags + i;
-            draw_obj_vec[ k ].m_MaterialInfo.Ambient[ 0 ] = ( float ) rgb.x() / 5.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Ambient[ 1 ] = ( float ) rgb.y() / 5.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Ambient[ 2 ] = ( float ) rgb.z() / 5.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Ambient[ 3 ] = ( float ) 1.0f;
-
-            draw_obj_vec[ k ].m_MaterialInfo.Diffuse[ 0 ] = 0.4f + ( float ) rgb.x() / 10.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Diffuse[ 1 ] = 0.4f + ( float ) rgb.y() / 10.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Diffuse[ 2 ] = 0.4f + ( float ) rgb.z() / 10.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Diffuse[ 3 ] = 1.0f;
-
-            draw_obj_vec[ k ].m_MaterialInfo.Specular[ 0 ] = 0.04f + 0.7f * ( float ) rgb.x();
-            draw_obj_vec[ k ].m_MaterialInfo.Specular[ 1 ] = 0.04f + 0.7f * ( float ) rgb.y();
-            draw_obj_vec[ k ].m_MaterialInfo.Specular[ 2 ] = 0.04f + 0.7f * ( float ) rgb.z();
-            draw_obj_vec[ k ].m_MaterialInfo.Specular[ 3 ] = 1.0f;
-
-            draw_obj_vec[ k ].m_MaterialInfo.Emission[ 0 ] = ( float ) rgb.x() / 20.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Emission[ 1 ] = ( float ) rgb.y() / 20.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Emission[ 2 ] = ( float ) rgb.z() / 20.0f;
-            draw_obj_vec[ k ].m_MaterialInfo.Emission[ 3 ] = 1.0f;
-
-            draw_obj_vec[ k ].m_MaterialInfo.Shininess = 32.0f;
-
+            draw_obj_vec[ k ].SetTagMaterial( rgb );
             draw_obj_vec[ k ].m_LineColor = rgb;
         }
 
@@ -671,12 +632,6 @@ void NGonMeshGeom::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )
     Geom::LoadDrawObjs( draw_obj_vec );
 
     LoadPGDrawObjs( m_WireShadeDrawObj_vec, m_GuiDraw.GetDrawType(), visible );
-
-    for ( int i = 0; i < m_LabelDO_vec.size(); i++ )
-    {
-        m_LabelDO_vec[i].m_Visible = visible;
-        draw_obj_vec.push_back( &m_LabelDO_vec[i] );
-    }
 }
 
 vector< TMesh* > PGMeshRole::BuildPGTMeshVec( const Geom* geom_ptr ) const
@@ -729,7 +684,10 @@ vector< TMesh* > PGMeshRole::BuildPGTMeshVec( const Geom* geom_ptr ) const
             vec3d v0 = TransMat.xform( nodVec[ inod ]->m_Pt->m_Pnt );
             vec3d v1 = TransMat.xform( nodVec[ i1 ]->m_Pt->m_Pnt );
             vec3d v2 = TransMat.xform( nodVec[ i2 ]->m_Pt->m_Pnt );
-            retTMeshVec[0]->AddTri( v0, v1, v2, norm, (*f)->m_iQuad, (*f)->m_jref, (*f)->m_kref );
+            if ( retTMeshVec[0]->AddTri( v0, v1, v2, norm, (*f)->m_iQuad, (*f)->m_jref, (*f)->m_kref ) )
+            {
+                retTMeshVec[0]->m_TVec.back()->m_FanID = (*f)->m_FanID;
+            }
         }
     }
 

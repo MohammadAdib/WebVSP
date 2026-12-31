@@ -45,16 +45,6 @@ XSecSurf::~XSecSurf()
     DeleteAllXSecs();
 }
 
-void XSecSurf::ChangeID( const string &id )
-{
-    ParmContainer::ChangeID( id );
-
-    for ( int i = 0 ; i < ( int )m_XSecPtrVec.size() ; i++ )
-    {
-        m_XSecPtrVec[i]->SetParentContainer( id );
-    }
-}
-
 //==== Find XSec Given ID ====//
 XSec* XSecSurf::FindXSec( const string &id ) const
 {
@@ -232,6 +222,10 @@ XSec* XSecSurf::CreateXSec( int type )
         {
              xsec_ptr = ( XSec* ) new CustomXSec( xscrv_ptr );
         }
+        else if ( m_XSecType == XSEC_BARE )
+        {
+             xsec_ptr = ( XSec* ) new BareXSec( xscrv_ptr );
+        }
         else if ( m_XSecType == XSEC_PROP )
         {
              xsec_ptr = ( XSec* ) new PropXSec( xscrv_ptr );
@@ -259,6 +253,18 @@ void XSecSurf::DeleteAllXSecs()
     m_XSecPtrVec.clear();
 
     m_XSecIDVec.clear();
+}
+
+//==== Delete The XSecs From Index On ====//
+void XSecSurf::DeleteXSecsFrom( int index )
+{
+    while ( index >= 0 && ( int )m_XSecIDVec.size() > index )
+    {
+        XSec* xs = FindXSec( ( int )m_XSecIDVec.size() - 1 );
+        vector_remove_val( m_XSecPtrVec, xs );
+        m_XSecIDVec.pop_back();
+        delete xs;
+    }
 }
 
 //==== Insert XSec After Index ====//
@@ -430,7 +436,7 @@ static void HoldParmRefs( AttributeCollection* coll, const vector< string > & ow
 static vector< HeldParmRef > HoldOwnParmRefs( ParmContainer* top, const vector< ParmContainer* > & holders )
 {
     vector< string > own;
-    top->AddLinkableParms( own );
+    top->GetParmIDsUnder( own );
 
     vector< HeldParmRef > refs;
     for ( int i = 0; i < ( int )holders.size(); i++ )
@@ -516,51 +522,40 @@ void XSecSurf::PasteXSec( int index )
         return;
     }
 
-    if ( veh->GetSavedXSec() )
-    {
-        if ( m_XSecType == veh->GetSavedXSec()->GetType() )
-        {
-            string new_xs_id = InsertXSec( veh->GetSavedXSec()->GetXSecCurve()->GetType(), index );
-            XSec* new_xs = FindXSec( new_xs_id );
-            if ( !new_xs )
-            {
-                return;
-            }
-
-
-            //==== Copy Data ====//
-            new_xs->CopyFrom( veh->GetSavedXSec() );
-            new_xs->SetParentContainer( GetID() );
-
-            //==== Copy Position from xsec being replaced ====//
-            new_xs->CopyBasePos( xs );
-
-            // The slot keeps its identity, and the pasted section keeps the copies of the
-            // source's attributes as well as the slot's own.  A copy that names one of the
-            // pasted section's Parms goes on naming it under the ID it takes.
-            vector< HeldParmRef > refs = HoldOwnParmRefs( new_xs, SectionHolders( new_xs ) );
-            new_xs->TakeIdentityOf( xs );
-            HandPastedAttributes( xs, new_xs );
-            ReleaseParmRefs( refs );
-
-            vector_remove_val( m_XSecIDVec, xs->GetID() );
-            vector_remove_val( m_XSecPtrVec, xs );
-
-            delete xs;
-        }
-        else // Fall back to PasteXSecCurve type behavior when saved XSec doesn't match type.
-        {
-            // Since GetSavedXSec() exists, GetSavedXSecCurve will be nullptr and PasteXSecCurve
-            // will fall through to using the XSecCurve from the saved XSec.
-            PasteXSecCurve( index );
-            xs->SetLateUpdateFlag( true );
-        }
-    }
-    else if ( veh->GetSavedXSecCurve() ) // Fall back to saved XSecCurve
+    // A section from a Geom of another type, or a curve alone, pastes as a curve.
+    if ( !veh->GetSavedXSec() || veh->GetSavedXSec()->GetType() != m_XSecType )
     {
         PasteXSecCurve( index );
-        xs->SetLateUpdateFlag( true );
+        return;
     }
+
+    string new_xs_id = InsertXSec( veh->GetSavedXSec()->GetXSecCurve()->GetType(), index );
+    XSec* new_xs = FindXSec( new_xs_id );
+    if ( !new_xs )
+    {
+        return;
+    }
+
+
+    //==== Copy Data ====//
+    new_xs->CopyFrom( veh->GetSavedXSec() );
+    new_xs->SetParentContainer( GetID() );
+
+    //==== Copy Position from xsec being replaced ====//
+    new_xs->CopyBasePos( xs );
+
+    // The slot keeps its identity, and the pasted section keeps the copies of the
+    // source's attributes as well as the slot's own.  A copy that names one of the
+    // pasted section's Parms goes on naming it under the ID it takes.
+    vector< HeldParmRef > refs = HoldOwnParmRefs( new_xs, SectionHolders( new_xs ) );
+    new_xs->TakeIdentityOf( xs );
+    HandPastedAttributes( xs, new_xs );
+    ReleaseParmRefs( refs );
+
+    vector_remove_val( m_XSecIDVec, xs->GetID() );
+    vector_remove_val( m_XSecPtrVec, xs );
+
+    delete xs;
 }
 
 //==== Copy XSec Curve====//
@@ -574,20 +569,7 @@ void XSecSurf::CopyXSecCurve( int index )
         return;
     }
 
-    if ( veh->GetSavedXSecCurve() && veh->GetSavedXSecCurve()->GetType() != xs->GetXSecCurve()->GetType() )
-    {
-        veh->DeleteSavedXSecCurve();
-    }
-
-    if ( !veh->GetSavedXSecCurve() )
-    {
-        veh->SetSavedXSecCurve( CreateXSecCurve( xs->GetXSecCurve()->GetType() ) );
-    }
-
-    if ( veh->GetSavedXSecCurve() )
-    {
-        veh->GetSavedXSecCurve()->CopyFrom( xs->GetXSecCurve() );
-    }
+    veh->SaveXSecCurve( xs->GetXSecCurve() );
 }
 
 //==== Paste XSec Curve====//
@@ -601,27 +583,17 @@ void XSecSurf::PasteXSecCurve( int index )
         return;
     }
 
-    XSecCurve* duplicate_saved_crv = nullptr;
-
-    if ( veh->GetSavedXSecCurve() )
+    XSecCurve* source = veh->GetXSecCurveToPaste();
+    if ( !source )
     {
-        duplicate_saved_crv = CreateXSecCurve( veh->GetSavedXSecCurve()->GetType() );
-        if ( duplicate_saved_crv )
-        {
-            duplicate_saved_crv->CopyFrom( veh->GetSavedXSecCurve() );
-        }
-    }
-    else if ( veh->GetSavedXSec() ) // Fall back to XSecCurve in saved XSec
-    {
-        duplicate_saved_crv = CreateXSecCurve( veh->GetSavedXSec()->GetXSecCurve()->GetType() );
-        if ( duplicate_saved_crv )
-        {
-            duplicate_saved_crv->CopyFrom( veh->GetSavedXSec()->GetXSecCurve() );
-        }
+        return;
     }
 
+    XSecCurve* duplicate_saved_crv = CreateXSecCurve( source->GetType() );
     if ( duplicate_saved_crv )
     {
+        duplicate_saved_crv->CopyFrom( source );
+
         // The slot keeps its identity, and the pasted curve keeps the copies of the source's
         // attributes as well as the slot's own.  A copy that names one of the pasted curve's
         // Parms goes on naming it under the ID it takes.
@@ -633,7 +605,6 @@ void XSecSurf::PasteXSecCurve( int index )
 
         xs->SetXSecCurve( duplicate_saved_crv );
     }
-
 }
 
 //==== Change XSec Type ====//
@@ -682,6 +653,25 @@ void XSecSurf::ChangeXSecShape( int index, int type )
             xsc->Update();
         }
     }
+}
+
+// The frame the surface is built in, in the surface's coordinates: axis along the principal direction, and up
+// square to it and to the width direction, the other way where the sections are flipped up for down, both
+// turned by the global transform.
+void XSecSurf::GetBasicFrame( vec3d &axis, vec3d &up )
+{
+    vec3d pdir, wdir;
+    pdir.v[ m_PrincipalDir ] = 1.0;
+    wdir.v[ m_WidthDir ] = 1.0;
+
+    vec3d updir = cross( pdir, wdir );
+    if ( m_FlipUD )
+    {
+        updir = -1.0 * updir;
+    }
+
+    axis = m_GlobalXForm.xformnorm( pdir );
+    up = m_GlobalXForm.xformnorm( updir );
 }
 
 void XSecSurf::GetBasicTransformation( double w, Matrix4d &mat )
@@ -837,21 +827,6 @@ void XSecSurf::ParmChanged( Parm* parm_ptr, int type )
         pc->ParmChanged( parm_ptr, type );
     }
 
-}
-
-//==== Look Though All Parms and Load Linkable Ones ===//
-void XSecSurf::AddLinkableParms( vector< string > & parm_vec, const string & link_container_id )
-{
-    ParmContainer::AddLinkableParms( parm_vec, link_container_id );
-
-    for ( int i = 0 ; i < NumXSec() ; i++ )
-    {
-        XSec* xsec = FindXSec( i );
-        if ( xsec  )
-        {
-            xsec->AddLinkableParms( parm_vec, link_container_id );
-        }
-    }
 }
 
 string XSecSurf::GetName() const

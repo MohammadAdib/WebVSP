@@ -376,6 +376,15 @@ void WingDriverGroup::UpdateGroup( vector< string > parmIDs )
 
 bool WingDriverGroup::ValidDrivers( vector< int > choices )
 {
+    // Check that every selection is a driver of this group.
+    for( int i = 0; i < (int)choices.size(); i++ )
+    {
+        if( choices[i] < 0 || choices[i] >= (int)m_Nvar )
+        {
+            return false;
+        }
+    }
+
     // Check for duplicate selections.
     for( int i = 0; i < (int)choices.size() - 1; i++ )
     {
@@ -1018,7 +1027,7 @@ void WingSect::GetJoints( bool first, bool last,
         case BLEND_MATCH_IN_ANGLES :
         case BLEND_MATCH_LE_ANGLES :
         {
-            GetTanNormVec(tle, -m_InLESweep() * M_PI / 180.0, -m_InLEDihedral() * M_PI / 180.0, tangent, normal);
+            GetTanNormVec(tle, -m_InLESweep() * M_PI / 180.0, m_InLEDihedral() * M_PI / 180.0, tangent, normal);
             tangent = tangent * m_InLEStrength() * le_in_str;
             tangent.get_pnt(tgt);
             le_joint.set_left_fp(tgt);
@@ -1059,7 +1068,7 @@ void WingSect::GetJoints( bool first, bool last,
         case BLEND_MATCH_IN_ANGLES :
         case BLEND_MATCH_LE_ANGLES :
         {
-            GetTanNormVec( tte, m_InTESweep()*M_PI/180.0, m_InTEDihedral()*M_PI/180.0, tangent, normal );
+            GetTanNormVec( tte, m_InTESweep()*M_PI/180.0, -m_InTEDihedral()*M_PI/180.0, tangent, normal );
             tangent = tangent * m_InTEStrength() * te_in_str;
             tangent.get_pnt( tgt );
             te_joint.set_left_fp( tgt );
@@ -1205,10 +1214,10 @@ void WingSect::GetBlendTangents( bool in, vec3d &te_tan, vec3d &le_tan )
 
     if ( in )
     {
-        GetTanNormVec( tle, -m_InLESweep() * M_PI / 180.0, -m_InLEDihedral() * M_PI / 180.0, le_tan, normal );
+        GetTanNormVec( tle, -m_InLESweep() * M_PI / 180.0, m_InLEDihedral() * M_PI / 180.0, le_tan, normal );
         le_tan = le_tan * m_InLEStrength() * m_LEInStr;
 
-        GetTanNormVec( tte, m_InTESweep() * M_PI / 180.0, m_InTEDihedral() * M_PI / 180.0, te_tan, normal );
+        GetTanNormVec( tte, m_InTESweep() * M_PI / 180.0, -m_InTEDihedral() * M_PI / 180.0, te_tan, normal );
         te_tan = te_tan * m_InTEStrength() * m_TEInStr;
     }
     else
@@ -1241,7 +1250,7 @@ void WingSect::SetUnsetParms( int irib, const VspSurf &surf, const double &te_in
     if ( m_InTEMode() != BLEND_ANGLES && m_InTEMode() != BLEND_MATCH_LE_ANGLES )
     {
         m_InTESweep = 180.0-thetaL*180.0/M_PI;
-        m_InTEDihedral = asin ( sin ( phiL ) / cos( m_InTESweep() * M_PI / 180.0 ) ) * 180.0 / M_PI;
+        m_InTEDihedral = -asin ( sin ( phiL ) / cos( m_InTESweep() * M_PI / 180.0 ) ) * 180.0 / M_PI;
     }
 
     if ( m_InTEMode() == BLEND_FREE )
@@ -1268,7 +1277,7 @@ void WingSect::SetUnsetParms( int irib, const VspSurf &surf, const double &te_in
     if ( m_InLEMode() != BLEND_ANGLES )
     {
         m_InLESweep = -(180.0-thetaL*180.0/M_PI);
-        m_InLEDihedral = -asin ( sin ( phiL ) / cos( m_InLESweep() * M_PI / 180.0 ) ) * 180.0 / M_PI;
+        m_InLEDihedral = asin ( sin ( phiL ) / cos( m_InLESweep() * M_PI / 180.0 ) ) * 180.0 / M_PI;
     }
 
     if ( m_InLEMode() == BLEND_FREE )
@@ -1409,7 +1418,10 @@ void WingGeom::Update( bool fullupdate )
     // m_SurfDirty update after the m_XForDirty update
     if ( xform_dirty )
     {
+        // Setting the totals leaves the list of edited Parms as it was.
+        vector< string > updated_parms = m_UpdatedParmVec;
         UpdateTotalParameters();
+        m_UpdatedParmVec = updated_parms;
     }
 }
 
@@ -1430,14 +1442,6 @@ void WingGeom::ChangeID( const string &id )
 {
     Geom::ChangeID( id );
     m_XSecSurf.SetParentContainer( GetID() );
-}
-
-//==== Look Though All Parms and Load Linkable Ones ===//
-void WingGeom::AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id )
-{
-    Geom::AddLinkableParms( linkable_parm_vec );
-
-    m_XSecSurf.AddLinkableParms( linkable_parm_vec, m_ID  );
 }
 
 //==== Scale ====//
@@ -1615,30 +1619,6 @@ WingSect* WingGeom::GetWingSect( int index )
     return nullptr;
 }
 
-//==== Override Geom Cut/Copy/Insert/Paste ====//
-void WingGeom::CutXSec( int index )
-{
-    m_ActiveWingSection = index;
-    CutWingSect( index );
-}
-void WingGeom::CopyXSec( int index )
-{
-    CopyWingSect( index );
-}
-void WingGeom::PasteXSec( int index )
-{
-    PasteWingSect( index );
-}
-void WingGeom::InsertXSec( int index, int type )
-{
-    if ( index > 0 && index < m_XSecSurf.NumXSec() )
-    {
-        string ins_id = m_XSecSurf.InsertXSec(type, index);
-        m_ActiveWingSection = index + 1;
-        PasteWingSect( m_ActiveWingSection() );
-    }
-}
-
 
 
 //==== Insert Wing Sect ====//
@@ -1651,14 +1631,28 @@ void WingGeom::SplitWingSect( int index  )
         double rc = ws->m_RootChord();
         double ac = ws->m_AvgChord();
         double tc = ws->m_TipChord();
-        double twist = 0.5*ws->m_Twist();
+
+        // Relative twist splits in half; absolute twist puts the new airfoil halfway between its neighbors.
+        double twist_in = 0.5 * ws->m_Twist();
+        double twist_out = twist_in;
+        if ( !m_RelativeTwistFlag() )
+        {
+            double twist_prev = 0.0;
+            WingSect* prev_ws = GetWingSect( index - 1 );
+            if ( prev_ws )
+            {
+                twist_prev = prev_ws->m_Twist();
+            }
+            twist_in = 0.5 * ( twist_prev + ws->m_Twist() );
+            twist_out = ws->m_Twist();
+        }
 
         int curve_type = ws->GetXSecCurve()->GetType();
 
         string ins_id = m_XSecSurf.InsertXSec( curve_type, index );
 
         ws->ForceSpanRcTc( span*0.5, rc, ac );
-        ws->m_Twist = twist;
+        ws->m_Twist = twist_in;
         ws->Update();
 
         XSec* xs = m_XSecSurf.FindXSec( ins_id );
@@ -1667,86 +1661,29 @@ void WingGeom::SplitWingSect( int index  )
             WingSect* ins_ws = dynamic_cast< WingSect* >(xs);
             ins_ws->CopyFrom( ws );
             ins_ws->ForceSpanRcTc( span*0.5, ac, tc );
-            ins_ws->m_Twist = twist;
+            ins_ws->m_Twist = twist_out;
+            // Relative dihedral is the change from the section before, and the halves lie in one plane.
+            if ( m_RelativeDihedralFlag() )
+            {
+                ins_ws->m_Dihedral = 0.0;
+            }
             ins_ws->Update();
         }
     }
 
 }
 
-//==== Cut Wing Sect ====//
-void WingGeom::CutWingSect( int index  )
+//==== A New Section Is What Was Copied ====//
+void WingGeom::InitInsertedXSec( int index )
 {
-    if ( index > 0 && index < m_XSecSurf.NumXSec() )
-    {
-        m_XSecSurf.CutXSec( index );
-        // Set up flag so Update() knows to regenerate surface.
-        // Insert / split cases don't need this because Parms are added,
-        // which implicitly triggers this flag.
-        // However, cut deletes Parms - requiring an explicit flag.
-        m_SurfDirty = true;
-    }
+    m_XSecSurf.PasteXSec( index );
 }
 
-
-//==== Copy Wing Sect ====//
-void WingGeom::CopyWingSect( int index  )
+//==== The Section At Index Keeps Its Chords, And Its Neighbors Follow ====//
+void WingGeom::XSecChanged( int index )
 {
-    if ( index > 0 && index < m_XSecSurf.NumXSec() )
-    {
-        m_XSecSurf.CopyXSec(index);
-    }
-}
-
-//==== Paste Wing Sect ====//
-void WingGeom::PasteWingSect( int index  )
-{
-    if ( index > 0 && index < m_XSecSurf.NumXSec() )
-    {
-        m_XSecSurf.PasteXSec(index);
-        XSec* xs = m_XSecSurf.FindXSec( index );
-        if ( xs )
-            xs->SetLateUpdateFlag( true );
-        m_SurfDirty = true;
-        Update();
-    }
-}
-
-//==== Copy Wing Sect ====//
-void WingGeom::CopyAirfoil( int index  )
-{
-    if ( index >= 0 && index < m_XSecSurf.NumXSec() )
-    {
-        m_XSecSurf.CopyXSecCurve( index );
-    }
-}
-
-//==== Paste Wing Sect ====//
-void WingGeom::PasteAirfoil( int index  )
-{
-    if ( index >= 0 && index < m_XSecSurf.NumXSec() )
-    {
-        m_XSecSurf.PasteXSecCurve(index);
-        XSec* xs = m_XSecSurf.FindXSec( index );
-        if ( xs )
-            xs->SetLateUpdateFlag( true );
-        m_SurfDirty = true;
-        Update();
-    }
-}
-
-//==== Insert Wing Sect ====//
-void WingGeom::InsertWingSect( int index  )
-{
-    if ( index > 0 && index < m_XSecSurf.NumXSec() )
-    {
-        XSec* xs = m_XSecSurf.FindXSec( index );
-        int type = xs->GetXSecCurve()->GetType();
-
-        string ins_id = m_XSecSurf.InsertXSec(type, index);
-        m_ActiveWingSection = index + 1;
-        PasteWingSect( m_ActiveWingSection() );
-    }
+    GeomXSec::XSecChanged( index );
+    MatchWingSections( index );
 }
 
 //==== Update Wing And Cross Section Placement ====//
@@ -1787,7 +1724,25 @@ void WingGeom::UpdateSurf()
         SetTempActiveXSec();
 
     //==== Make Sure Chord Match For Adjacent Wing Sections ====//
-    MatchWingSections();
+    MatchWingSections( m_ActiveWingSection() );
+
+    // The flaps are sized from the section widths of this Update.
+    for ( int i = 0 ; i < m_XSecSurf.NumXSec() ; i++ )
+    {
+        WingSect* ws = dynamic_cast < WingSect* > ( m_XSecSurf.FindXSec( i ) );
+        if ( ws )
+        {
+            XSecCurve* xsc = ws->GetXSecCurve();
+            if ( xsc )
+            {
+                Parm* width_parm = ParmMgr.FindParm( xsc->GetWidthParmID() );
+                if ( width_parm )
+                {
+                    width_parm->Set( ws->m_TipChord() );
+                }
+            }
+        }
+    }
 
     NormalizeFlaps();
 
@@ -2258,6 +2213,10 @@ void WingGeom::UpdateSurf()
     }
     m_MainSurfVec[0].SetSurfType( vsp::WING_SURF );
     m_MainSurfVec[0].SetMagicVParm( true );
+
+    vec3d axis, up;
+    m_XSecSurf.GetBasicFrame( axis, up );
+    m_MainSurfVec[0].SetCapFrame( axis, up );
 
     m_FoilSurf.SetMagicVParm( true );
     m_MainSurfVec[0].SetFoilSurf( &m_FoilSurf );
@@ -3006,24 +2965,24 @@ void WingGeom::UpdateTotalArea()
 
 
 //==== Match Wing Sections =====//
-void WingGeom::MatchWingSections()
+void WingGeom::MatchWingSections( int index )
 {
     //==== Match Section Root/Tip ====//
-    WingSect* active_ws = ( WingSect* ) m_XSecSurf.FindXSec( m_ActiveWingSection() );
+    WingSect* active_ws = ( WingSect* ) m_XSecSurf.FindXSec( index );
     if ( active_ws )
     {
         active_ws->m_DriverGroup.UpdateGroup( active_ws->GetDriverParms() );
         double active_rc = active_ws->m_RootChord();
         double active_tc = active_ws->m_TipChord();
 
-        if ( m_ActiveWingSection() > 0 )
+        if ( index > 0 )
         {
-            WingSect* inboard_ws = ( WingSect* ) m_XSecSurf.FindXSec( m_ActiveWingSection()-1 );
+            WingSect* inboard_ws = ( WingSect* ) m_XSecSurf.FindXSec( index - 1 );
             inboard_ws->ForceChordVal( active_rc, false );
         }
-        if ( m_ActiveWingSection() < m_XSecSurf.NumXSec()-1 )
+        if ( index < m_XSecSurf.NumXSec() - 1 )
         {
-            WingSect* outboard_ws = ( WingSect* ) m_XSecSurf.FindXSec( m_ActiveWingSection()+1 );
+            WingSect* outboard_ws = ( WingSect* ) m_XSecSurf.FindXSec( index + 1 );
             outboard_ws->ForceChordVal( active_tc, true );
         }
     }

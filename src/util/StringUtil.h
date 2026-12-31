@@ -43,11 +43,16 @@ int count_char_matches( const string & str, char c );
 
 int compute_hash( const string & str );
 
+int natural_compare( const string &a, const string &b );
+
 string get_delim( int delim_type );
 
 string truncateFileName( const string &fn, int len );
 
 string NasFmt( double input );
+
+// Append input as printf writes it with the format NasFmt( input ) returns.
+void AppendNas( string &out, double input );
 
 void parse_table( const char * str, int len, std::vector < std::vector < string > > & table );
 

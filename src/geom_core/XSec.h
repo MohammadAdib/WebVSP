@@ -63,8 +63,6 @@ public:
 
     virtual Matrix4d* GetTransform();
 
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
-
     //==== Copy Between Different Types ====//
     virtual void CopyFrom( XSec* xs );
     virtual void CopyBasePos( XSec* xs ) = 0;
@@ -157,7 +155,6 @@ public:
     // beneath that Geom, so they need to be told apart.  The suffix carries the XSec index,
     // the alias the spine's name -- giving SkinSpine_2_Spine_0 and matching how an XSec's
     // own parms already read.
-    virtual void SetGroupDisplaySuffix( int num );
     virtual void SetGroupAlias( const string & alias );
 
     // Where this spine's mirror images sit.  Right is W = 0, Bottom 1, Left 2, Top 3, so a
@@ -228,8 +225,6 @@ public:
     virtual void DeleteAttributes();
     virtual void TakeIdentityOf( XSec* old );
 
-    virtual void AddLinkableParms( vector< string > & parm_vec, const string & link_container_id = string() );
-
     // Where the skinning angles are measured from.  See m_CurveBasisFlag.
     virtual void GetBasis( double t, Matrix4d &basis );
 
@@ -254,8 +249,6 @@ public:
             BoolParm &m_TopLRSlewEq,
             BoolParm &m_TopLRStrengthEq,
             BoolParm &m_TopLRCurveEq );
-
-    virtual void ChangeID( const string &newid );
 
     virtual void ValidateParms( IntParm &m_TopCont,
             BoolParm &m_TopLAngleSet,
@@ -535,6 +528,10 @@ public:
     virtual vector < double > GetTanStrengths( int side ) const;
     virtual vector < double > GetCurvatures( int side ) const;
 
+    // Leave the section along the curve with the derivatives of its half height and half width along x, by the
+    // tangent angles and strengths that give them.
+    virtual void SetTanDerivatives( int side, double dxh, double drh, double dxw, double drw );
+
     virtual void SetTanAngles( int side, double top, double right, double bottom, double left );
     virtual void SetTanSlews( int side, double top, double right, double bottom, double left );
     virtual void SetTanStrengths( int side, double top, double right, double bottom, double left );
@@ -610,6 +607,7 @@ public:
     Parm m_AftCluster;
 
     Parm m_VAlign;
+    Parm m_HAlign;
 
     Parm m_XDelta;
     Parm m_YDelta;
@@ -632,5 +630,33 @@ public:
 
 protected:
 };
+
+//==== Bare XSec =====//
+/*
+    A cross section placed in space by its location alone.  A skin tangent's strength is its own length, not a
+    multiple of the distance to a neighbor.
+*/
+class BareXSec : public SkinXSec
+{
+public:
+
+    BareXSec( XSecCurve *xsc );
+
+    virtual void Update();
+    virtual void CopyBasePos( XSec* xs );
+
+    virtual void SetLoc( const vec3d & loc );
+    virtual vec3d GetLoc()                                  { return m_Loc; }
+
+    virtual double GetScale();
+
+protected:
+
+    // Where the curve is placed in the frame of its XSecSurf, before that frame is placed.
+    virtual void GetPlacement( Matrix4d & placement );
+
+    vec3d m_Loc;
+};
+
 
 #endif // !defined(XSEC__INCLUDED_)

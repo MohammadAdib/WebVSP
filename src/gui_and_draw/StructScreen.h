@@ -136,6 +136,7 @@ private:
     TriggerButton m_DelFeaStructButton;
 
     ColResizeBrowser* m_StructureSelectBrowser;
+    vector < int > m_StructureSelVec;
     vector < string > m_StructIDs;
 
     StringInput m_FeaStructNameInput;
@@ -169,10 +170,8 @@ private:
     TriggerButton m_AddFeaMaterialButton;
     TriggerButton m_DelFeaMaterialButton;
 
-    TriggerButton m_EditLaminateButton;
-    TriggerButton m_EditLaminaButton;
-
     VspBrowser* m_FeaMaterialSelectBrowser;
+    vector < int > m_FeaMaterialSelVec;
     vector < string > m_FeaMaterialIDVec;
 
     GroupLayout m_MaterialEditSubGroup;
@@ -305,6 +304,7 @@ private:
     TriggerButton m_DelFeaPropertyButton;
 
     ColResizeBrowser* m_FeaPropertySelectBrowser;
+    vector < int > m_FeaPropertySelVec;
 
     Choice m_FeaPropertyType;
 
@@ -501,6 +501,8 @@ private:
     SliderAdjRangeInput m_GrowthRatio;
 
     ToggleButton m_Rig3dGrowthLimit;
+    ToggleButton m_WidthLimit;
+    SliderAdjRangeInput m_NumWidthSegments;
     ToggleButton m_HalfMeshButton;
     ToggleButton m_SplitJoinSurfs;
     ToggleButton m_ToCubicToggle;
@@ -565,6 +567,10 @@ private:
     TriggerButton m_SourcesLabel;
     TriggerButton m_GrowLimitSourcesLabel;
 
+    TriggerButton m_MinLenSurfWidthLabel;
+    TriggerButton m_SurfWidthLabel;
+    TriggerButton m_GrowLimitSurfWidthLabel;
+
     //===== CAD Items =====//
     ToggleButton m_IGESFile;
     ToggleButton m_STEPFile;
@@ -598,9 +604,6 @@ private:
     //==== Private Variables ====//
     string m_SelectedGeomID;
     vector < string > m_GeomIDVec;
-    vector < string > m_SubSurfIDVec;
-    vector < string > m_FixPointParentIDVec;
-    vector < string > m_PerpendicularEdgeVec;
 
     int m_FeaCurrMainSurfIndx;
     vector < int > m_SelectedPartIndexVec;

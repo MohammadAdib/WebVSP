@@ -181,6 +181,8 @@ SimpleCfdMeshSettings::SimpleCfdMeshSettings()
 {
     m_POGSNRef = 0;
 
+    m_TopoInteriorFlag = true;
+
     m_FarManLocFlag = false;
     m_FarAbsSizeFlag = false;
 
@@ -217,6 +219,8 @@ void SimpleCfdMeshSettings::CopyFrom( CfdMeshSettings* settings )
 
     m_POGSNRef = settings->m_POGSNRef.Get();
     m_RelCurveTol = settings->m_RelCurveTol.Get();
+
+    m_TopoInteriorFlag = settings->m_TopoInteriorFlag.Get();
 
     m_FarGeomID = settings->m_FarGeomID;
 
@@ -335,6 +339,8 @@ void SimpleFeaMeshSettings::CopyPostOpFrom( StructSettings* settings )
 SimpleGridDensity::SimpleGridDensity()
 {
     m_RigorLimit = false;
+    m_WidthLimit = true;
+    m_NWidthSeg = 1;
     m_BaseLen = 1;
     m_FarMaxLen = 1;
     m_MinLen = 0;
@@ -353,6 +359,8 @@ SimpleGridDensity::~SimpleGridDensity()
 void SimpleGridDensity::CopyFrom( GridDensity* gd )
 {
     m_RigorLimit = gd->m_RigorLimit.Get();
+    m_WidthLimit = gd->m_WidthLimit.Get();
+    m_NWidthSeg = gd->m_NWidthSeg.Get();
     m_BaseLen = gd->m_BaseLen.Get();
     m_FarMaxLen = gd->m_FarMaxLen.Get();
     m_MinLen = gd->m_MinLen.Get();
@@ -470,18 +478,16 @@ void SimpleGridDensity::Show( bool flag )
 
 void SimpleGridDensity::Highlight( BaseSource * source )
 {
-    if ( source )
+    // With no current source, none is highlighted.
+    for ( int i = 0; i < (int)m_Sources.size(); i++ )
     {
-        for ( int i = 0; i < (int)m_Sources.size(); i++ )
+        if ( source && m_Sources[i]->m_OrigSourceID == source->GetID() )
         {
-            if ( m_Sources[i]->m_OrigSourceID == source->GetID() )
-            {
-                m_Sources[i]->Highlight( true );
-            }
-            else
-            {
-                m_Sources[i]->Highlight( false );
-            }
+            m_Sources[i]->Highlight( true );
+        }
+        else
+        {
+            m_Sources[i]->Highlight( false );
         }
     }
 }

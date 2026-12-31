@@ -56,6 +56,9 @@ CloneGeom::CloneGeom( Vehicle* vehicle_ptr ) : Geom( vehicle_ptr )
     m_CloneJoint.Init( "CloneJoint", "Behavior", this, true, false, true );
     m_CloneJoint.SetDescript( "Flag to copy the original's joint deflection" );
 
+    m_CloneRotate.Init( "CloneRotate", "Behavior", this, true, false, true );
+    m_CloneRotate.SetDescript( "Flag to copy the original rotor's rotation angle" );
+
     m_AutoName.Init( "AutoName", "Behavior", this, true, false, true );
     m_AutoName.SetDescript( "Flag to name this Geom after the original with the suffix appended" );
 
@@ -67,12 +70,36 @@ CloneGeom::CloneGeom( Vehicle* vehicle_ptr ) : Geom( vehicle_ptr )
     m_JointRotate.Init( "JointRotate", "Hinge", this, 0.0, -360.0, 360.0 );
     m_JointRotate.SetDescript( "Joint rotation, when the original is a hinge" );
 
+    m_RotorRotate.Init( "Rotate", "Rotor", this, 0.0, -360.0, 360.0 );
+    m_RotorRotate.SetDescript( "Rotation of the first blade, when the original is a rotor" );
+
     // Tessellation and end caps come from the original, as the surface does.
     m_TessU.Deactivate();
     m_TessW.Deactivate();
+    // The end caps take any type the original does.
+    m_CapUMinOption.SetAllowedVals( CapTypes( true ) );
+    m_CapUMaxOption.SetAllowedVals( CapTypes( true ) );
     vector < Parm* > cap_parms = { &m_CapUMinOption, &m_CapUMinLength, &m_CapUMinOffset, &m_CapUMinStrength,
-                                   &m_CapUMinSweepFlag, &m_CapUMinTess, &m_CapUMaxOption, &m_CapUMaxLength,
-                                   &m_CapUMaxOffset, &m_CapUMaxStrength, &m_CapUMaxSweepFlag };
+                                   &m_CapUMinSweepFlag, &m_CapUMinRelFlag, &m_CapUMinLengthDim, &m_CapUMinOffsetDim,
+                                   &m_CapUMinTess, &m_CapUMaxOption, &m_CapUMaxLength, &m_CapUMaxOffset,
+                                   &m_CapUMaxStrength, &m_CapUMaxSweepFlag, &m_CapUMaxRelFlag, &m_CapUMaxLengthDim,
+                                   &m_CapUMaxOffsetDim };
+    cap_parms.push_back( &m_CapUMinRadius );
+    cap_parms.push_back( &m_CapUMinRadiusDim );
+    cap_parms.push_back( &m_CapUMaxRadius );
+    cap_parms.push_back( &m_CapUMaxRadiusDim );
+    cap_parms.push_back( &m_CapUMinOgiveAngle );
+    cap_parms.push_back( &m_CapUMaxOgiveAngle );
+    cap_parms.push_back( &m_CapUMinPowerExp );
+    cap_parms.push_back( &m_CapUMaxPowerExp );
+    cap_parms.push_back( &m_CapUMinHaackC );
+    cap_parms.push_back( &m_CapUMaxHaackC );
+    cap_parms.push_back( &m_CapUMinTruncFlag );
+    cap_parms.push_back( &m_CapUMaxTruncFlag );
+    cap_parms.push_back( &m_CapUMinShearFlag );
+    cap_parms.push_back( &m_CapUMaxShearFlag );
+    cap_parms.push_back( &m_CapUMinScaledFlag );
+    cap_parms.push_back( &m_CapUMaxScaledFlag );
     for ( size_t i = 0; i < cap_parms.size(); i++ )
     {
         cap_parms[i]->Deactivate();
@@ -208,6 +235,13 @@ void CloneGeom::UpdateMainBBox()
         return;
     }
 
+    // A rotor Clone turned apart has its own blades, which the original's box does not hold.
+    if ( GetOriginalRotor() && !m_CloneRotate() )
+    {
+        Geom::UpdateMainBBox();
+        return;
+    }
+
     original_geom->GetMainBBoxes( m_MainBBox, m_ScaleIndependentMainBBox );
 }
 
@@ -237,6 +271,11 @@ int CloneGeom::GetJointPrimaryDir(  ) const
 JointRole* CloneGeom::GetOriginalJoint() const
 {
     return Geom::CastTo< JointRole >( GetOriginalGeom() );
+}
+
+RotorRole* CloneGeom::GetOriginalRotor() const
+{
+    return Geom::CastTo< RotorRole >( GetOriginalGeom() );
 }
 
 // Uses the hinge at the end of the chain, posed through this Geom's flip like its shape.
@@ -736,12 +775,34 @@ void CloneGeom::CopyEndCapParms( Geom* from, Geom* to )
     to->m_CapUMinOffset.Set( from->m_CapUMinOffset() );
     to->m_CapUMinStrength.Set( from->m_CapUMinStrength() );
     to->m_CapUMinSweepFlag.Set( from->m_CapUMinSweepFlag() );
+    to->m_CapUMinRelFlag.Set( from->m_CapUMinRelFlag() );
+    to->m_CapUMinLengthDim.Set( from->m_CapUMinLengthDim() );
+    to->m_CapUMinOffsetDim.Set( from->m_CapUMinOffsetDim() );
+    to->m_CapUMinRadius.Set( from->m_CapUMinRadius() );
+    to->m_CapUMinRadiusDim.Set( from->m_CapUMinRadiusDim() );
+    to->m_CapUMinOgiveAngle.Set( from->m_CapUMinOgiveAngle() );
+    to->m_CapUMinPowerExp.Set( from->m_CapUMinPowerExp() );
+    to->m_CapUMinHaackC.Set( from->m_CapUMinHaackC() );
+    to->m_CapUMinTruncFlag.Set( from->m_CapUMinTruncFlag() );
+    to->m_CapUMinShearFlag.Set( from->m_CapUMinShearFlag() );
+    to->m_CapUMinScaledFlag.Set( from->m_CapUMinScaledFlag() );
     to->m_CapUMinTess.Set( from->m_CapUMinTess() );
     to->m_CapUMaxOption.Set( from->m_CapUMaxOption() );
     to->m_CapUMaxLength.Set( from->m_CapUMaxLength() );
     to->m_CapUMaxOffset.Set( from->m_CapUMaxOffset() );
     to->m_CapUMaxStrength.Set( from->m_CapUMaxStrength() );
     to->m_CapUMaxSweepFlag.Set( from->m_CapUMaxSweepFlag() );
+    to->m_CapUMaxRelFlag.Set( from->m_CapUMaxRelFlag() );
+    to->m_CapUMaxLengthDim.Set( from->m_CapUMaxLengthDim() );
+    to->m_CapUMaxOffsetDim.Set( from->m_CapUMaxOffsetDim() );
+    to->m_CapUMaxRadius.Set( from->m_CapUMaxRadius() );
+    to->m_CapUMaxRadiusDim.Set( from->m_CapUMaxRadiusDim() );
+    to->m_CapUMaxOgiveAngle.Set( from->m_CapUMaxOgiveAngle() );
+    to->m_CapUMaxPowerExp.Set( from->m_CapUMaxPowerExp() );
+    to->m_CapUMaxHaackC.Set( from->m_CapUMaxHaackC() );
+    to->m_CapUMaxTruncFlag.Set( from->m_CapUMaxTruncFlag() );
+    to->m_CapUMaxShearFlag.Set( from->m_CapUMaxShearFlag() );
+    to->m_CapUMaxScaledFlag.Set( from->m_CapUMaxScaledFlag() );
 }
 
 void CloneGeom::CopyTessParms( Geom* from, Geom* to )
@@ -1120,6 +1181,20 @@ void CloneGeom::UpdateSurf()
         return;
     }
 
+    // A rotor Clone turned apart from its original has the original place the blades at its angle.
+    RotorRole* rotor = GetOriginalRotor();
+    if ( rotor && m_CloneRotate() )
+    {
+        m_RotorRotate.Set( rotor->GetRotorRotate() );
+    }
+    if ( rotor && !m_CloneRotate() )
+    {
+        m_RotorRotate.Activate();
+        rotor->GetMainSurfVecAtRotate( m_RotorRotate(), m_MainSurfVec );
+        return;
+    }
+    m_RotorRotate.Deactivate();
+
     // Assigned in place to reuse storage.  Includes the skinning inputs a conformal lofts from.
     original_geom->GetMainSurfVecCopy( m_MainSurfVec );
 }
@@ -1198,7 +1273,18 @@ void CloneGeom::UpdateSplitTesselate( const VspSurf &surf, bool capUMinSuccess, 
     Geom::UpdateSplitTesselate( surf, capUMinSuccess, capUMaxSuccess, pnts, norms );
 }
 
-void CloneGeom::UpdateEndCaps( int ncap )
+bool CloneGeom::TessCapPatches() const
+{
+    Geom* original_geom = GetOriginalGeom();
+    if ( original_geom )
+    {
+        return original_geom->TessCapPatches();
+    }
+
+    return Geom::TessCapPatches();
+}
+
+void CloneGeom::UpdateEndCaps()
 {
     if ( m_CappingDone )
     {
@@ -1229,6 +1315,13 @@ void CloneGeom::UpdateMainTessVec()
         return;
     }
 
+    RotorRole* rotor = GetOriginalRotor();
+    if ( rotor && !m_CloneRotate() )
+    {
+        rotor->GetMainTessVecAtRotate( m_RotorRotate(), m_MainTessVec, m_MainFeatureTessVec );
+        return;
+    }
+
     original_geom->GetMainTessVecCopy( m_MainTessVec );
     original_geom->GetMainFeatureTessVecCopy( m_MainFeatureTessVec );
 }
@@ -1251,6 +1344,13 @@ void CloneGeom::UpdateMainDegenGeomPreview()
     if ( !original_geom )
     {
         m_MainDegenGeomPreviewVec.clear();
+        return;
+    }
+
+    RotorRole* rotor = GetOriginalRotor();
+    if ( rotor && !m_CloneRotate() )
+    {
+        rotor->GetMainDegenGeomPreviewAtRotate( m_RotorRotate(), m_MainDegenGeomPreviewVec );
         return;
     }
 
@@ -1283,7 +1383,12 @@ void CloneGeom::AddDefaultSources( double base_len )
 
     original_geom->AddDefaultSources( base_len );
 
-    original_geom->TakeCfdMeshSourcesAfter( nbefore, m_MainSourceVec );
+    vector< BaseSource* > taken;
+    original_geom->TakeCfdMeshSourcesAfter( nbefore, taken );
+    for ( int i = 0 ; i < ( int )taken.size() ; i++ )
+    {
+        AddCfdMeshSource( taken[i] );
+    }
 
     SetCurrSourceID( ( int )m_MainSourceVec.size() - 1 );
 }
@@ -1336,10 +1441,11 @@ xmlNodePtr CloneGeom::DecodeXml( xmlNodePtr & node )
         }
 
         m_SubSurfSourceMap.clear();
-        int npair = XmlUtil::GetNumNames( clone_node, "SubSurfSource" );
+        vector< xmlNodePtr > pair_nodes = XmlUtil::GetNodes( clone_node, "SubSurfSource" );
+        int npair = ( int )pair_nodes.size();
         for ( int i = 0; i < npair; i++ )
         {
-            xmlNodePtr pair_node = XmlUtil::GetNode( clone_node, "SubSurfSource", i );
+            xmlNodePtr pair_node = pair_nodes[i];
             if ( pair_node )
             {
                 string sid = IDMgr.RemapRefID( XmlUtil::FindString( pair_node, "SourceID", string() ) );
@@ -1858,6 +1964,96 @@ double CloneGeom::GetWingTotalChord() const
     return wing->GetWingTotalChord();
 }
 
+// Placed by the original, so a Clone of a Clone reaches the propeller.
+void CloneGeom::GetMainSurfVecAtRotate( double rotate, vector< VspSurf > &surfs )
+{
+    RotorRole* rotor = GetOriginalRotor();
+    if ( !rotor )
+    {
+        surfs.clear();
+        return;
+    }
+
+    rotor->GetMainSurfVecAtRotate( rotate, surfs );
+}
+
+void CloneGeom::GetMainTessVecAtRotate( double rotate, vector< SimpleTess > &tess, vector< SimpleFeatureTess > &ftess )
+{
+    RotorRole* rotor = GetOriginalRotor();
+    if ( !rotor )
+    {
+        tess.clear();
+        ftess.clear();
+        return;
+    }
+
+    rotor->GetMainTessVecAtRotate( rotate, tess, ftess );
+}
+
+void CloneGeom::GetMainDegenGeomPreviewAtRotate( double rotate, vector< DegenGeom > &degen )
+{
+    RotorRole* rotor = GetOriginalRotor();
+    if ( !rotor )
+    {
+        degen.clear();
+        return;
+    }
+
+    rotor->GetMainDegenGeomPreviewAtRotate( rotate, degen );
+}
+
+int CloneGeom::NumPlacedBlades()
+{
+    RotorRole* rotor = GetOriginalRotor();
+    if ( !rotor )
+    {
+        return 0;
+    }
+
+    return rotor->NumPlacedBlades();
+}
+
+Matrix4d CloneGeom::GetBladePlacement( int iblade, double rotate )
+{
+    RotorRole* rotor = GetOriginalRotor();
+    if ( !rotor )
+    {
+        return Matrix4d();
+    }
+
+    return rotor->GetBladePlacement( iblade, rotate );
+}
+
+bool CloneGeom::Radius( double x, double phi, double & r ) const
+{
+    MdcBodRole* body = Geom::CastTo< MdcBodRole >( GetOriginalGeom() );
+    if ( !body )
+    {
+        return false;
+    }
+    return body->Radius( x, phi, r );
+}
+
+double CloneGeom::MaxRadius() const
+{
+    MdcBodRole* body = Geom::CastTo< MdcBodRole >( GetOriginalGeom() );
+    if ( !body )
+    {
+        return 0.0;
+    }
+    return body->MaxRadius();
+}
+
+void CloneGeom::UpdateChildren( bool fullupdate )
+{
+    if ( ( m_UpdateXForm || m_UpdateSurf ) && Geom::CastTo< MdcBodRole >( this ) )
+    {
+        MdcBodGeom::DirtyStandingChildren( this );
+    }
+
+    Geom::UpdateChildren( fullupdate );
+}
+
 double CloneGeom::GetRotorDiameter() const
 {
     RotorRole* rotor = Geom::CastTo< RotorRole >( GetOriginalGeom() );
@@ -1878,6 +2074,17 @@ double CloneGeom::GetRotorR0() const
     }
 
     return rotor->GetRotorR0();
+}
+
+double CloneGeom::GetRotorFlapRadiusFract() const
+{
+    RotorRole* rotor = Geom::CastTo< RotorRole >( GetOriginalGeom() );
+    if ( !rotor )
+    {
+        return 0.0;
+    }
+
+    return rotor->GetRotorFlapRadiusFract();
 }
 
 bool CloneGeom::GetRotorReverseFlag() const
@@ -1941,6 +2148,28 @@ Matrix4d CloneGeom::GetVisionBasis() const
 HumanVertRole* CloneGeom::GetOriginalHumanVert() const
 {
     return Geom::CastTo< HumanVertRole >( GetOriginalGeom() );
+}
+
+bool CloneGeom::IsHumanMeshRep() const
+{
+    HumanVertRole* human = GetOriginalHumanVert();
+    if ( !human )
+    {
+        return false;
+    }
+
+    return human->IsHumanMeshRep();
+}
+
+HumanVertRole* CloneGeom::GetOriginalHumanMesh() const
+{
+    HumanVertRole* human = GetOriginalHumanVert();
+    if ( human && human->IsHumanMeshRep() )
+    {
+        return human;
+    }
+
+    return nullptr;
 }
 
 const vector < vec3d > & CloneGeom::GetMainVerts() const
@@ -2210,7 +2439,7 @@ void CloneGeom::CreateDegenGeom( vector<DegenGeom> &dgs, bool preview, const int
     }
 
     // One entry per symmetric copy, each with its placement and mirror flag.
-    if ( GetOriginalHumanVert() )
+    if ( GetOriginalHumanMesh() )
     {
         unsigned int num_meshes = m_TransMatVec.size();
 
@@ -2383,7 +2612,7 @@ vector< TMesh* > CloneGeom::CreateTMeshVec( bool skipnegflipnormal, const int &n
         return BuildTMeshVec( this );
     }
 
-    if ( GetOriginalHumanVert() )
+    if ( GetOriginalHumanMesh() )
     {
         vector < vector < vec3d > > verts;
         vector < bool > flipnormal;
@@ -2453,7 +2682,7 @@ void CloneGeom::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )
         return;
     }
 
-    if ( GetOriginalTMesh() || GetOriginalHumanVert() )
+    if ( GetOriginalTMesh() || GetOriginalHumanMesh() )
     {
         for ( int i = 0 ; i < ( int )m_WireShadeDrawObj_vec.size() ; i++ )
         {
@@ -2463,7 +2692,7 @@ void CloneGeom::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )
         // Colour by tag when subsurfaces are shown, as the original does.
         if ( GetOriginalTMesh() && m_GuiDraw.GetDispSubSurfFlag() )
         {
-            TMeshRole::SetTagDrawObjColors( m_WireShadeDrawObj_vec, GetTMeshColorStartDegree(), GetTMeshSingleTagMap().size() );
+            TMeshRole::SetTagDrawObjColors( m_WireShadeDrawObj_vec, GetTMeshColorStartDegree() );
         }
 
         TMeshRole::SetTriDrawObjTypes( m_WireShadeDrawObj_vec, m_GuiDraw.GetDrawType() );
@@ -2473,7 +2702,7 @@ void CloneGeom::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )
 void CloneGeom::UpdateBBox()
 {
     // No main surfaces: bound the borrowed shape at this Geom's position.
-    if ( GetOriginalTMesh() || GetOriginalHumanVert() || GetOriginalPointCloud() || GetOriginalWirePts() || GetOriginalPGMesh() || GetOriginalRoute() )
+    if ( GetOriginalTMesh() || GetOriginalHumanMesh() || GetOriginalPointCloud() || GetOriginalWirePts() || GetOriginalPGMesh() || GetOriginalRoute() )
     {
         BndBox new_box;
 
@@ -2485,7 +2714,7 @@ void CloneGeom::UpdateBBox()
         {
             BuildTMeshBndBox( new_box );
         }
-        else if ( GetOriginalHumanVert() )
+        else if ( GetOriginalHumanMesh() )
         {
             vector < vector < vec3d > > verts;
             vector < bool > flipnormal;
@@ -2543,7 +2772,7 @@ void CloneGeom::UpdateDrawObj()
         return;
     }
 
-    if ( GetOriginalHumanVert() )
+    if ( GetOriginalHumanMesh() )
     {
         vector < vector < vec3d > > verts;
         vector < bool > flipnormal;

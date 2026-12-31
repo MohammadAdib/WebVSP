@@ -32,9 +32,9 @@ protected:
 
     GroupLayout m_MainLayout;
     GroupLayout m_BorderLayout;
-    GroupLayout m_BgLayout;
 
     ColResizeBrowser* m_Background3DBrowser;
+    vector < int > m_Background3DSelVec;
 
     TriggerButton m_AddBackground3DButton;
     TriggerButton m_RemoveBackground3DButton;

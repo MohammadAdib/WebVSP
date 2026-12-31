@@ -59,6 +59,7 @@ TNode::TNode()
 //  mapNode = 0;
     m_IsectFlag = 0;
     m_XYZFlag = true; // true if xyz
+    m_ScaleMark = false;
     m_CoordInfo = HAS_UNKNOWN;
     m_UWPnt = vec3d( -1, -1, 0 );
 }
@@ -453,6 +454,7 @@ TTri::TTri( TMesh* tmesh )
     m_N0 = m_N1 = m_N2 = 0;
     m_IgnoreTriFlag = false;
     m_InvalidFlag  = false;
+    m_ContactFlag = false;
     m_Density = 1.0;
     m_TMesh = tmesh;
     m_PEArr[0] = m_PEArr[1] = m_PEArr[2] = nullptr;
@@ -460,6 +462,7 @@ TTri::TTri( TMesh* tmesh )
     m_ID = -1;
     m_jref = 0;
     m_kref = 0;
+    m_FanID = -1;
 }
 
 TTri::~TTri()
@@ -534,6 +537,7 @@ void TTri::CopyFrom( const TTri* tri )
     m_iQuad = tri->m_iQuad;
     m_jref = tri->m_jref;
     m_kref = tri->m_kref;
+    m_FanID = tri->m_FanID;
     m_ID = tri->m_ID;
 }
 
@@ -1407,6 +1411,7 @@ bool TTri::TriangulateSplit( int flattenAxis, const vector < vec3d > &ptvec, boo
             t->m_iQuad = m_iQuad;
             t->m_jref = m_jref;
             t->m_kref = m_kref;
+            // m_FanID stays -1: a piece of a fan triangle is not part of the fan.
             t->m_ID = m_ID;
             m_SplitVec.push_back( t );
         }
@@ -1585,7 +1590,8 @@ bool TTri::TriangulateSplit_TRI( int flattenAxis, const vector < vec3d > &ptvec,
 
     if ( tristatus == TRI_OK )
     {
-        triangle_mesh_copy( ctx, &out, 1, 1 );
+        // The points and triangles only: no edge or neighbor lists.
+        triangle_mesh_copy( ctx, &out, 0, 0 );
 
         connlist.reserve( out.numberoftriangles );
 
@@ -1693,6 +1699,20 @@ int dba_errlog( void* stream, const char* fmt, ...)
     return ret;
 }
 
+// A DelaBella triangulator, destroyed with its holder.
+struct DelaBellaHolder
+{
+    DelaBellaHolder()
+    {
+        m_Idb = IDelaBella2 < double > ::Create();
+    }
+    ~DelaBellaHolder()
+    {
+        m_Idb->Destroy();
+    }
+    IDelaBella2 < double > * m_Idb;
+};
+
 bool TTri::TriangulateSplit_DBA( int flattenAxis, const vector < vec3d > &ptvec, bool dumpCase,
                                  vector < vector < int > > & connlist, const vector < vector < int > > & otherconnlist  )
 {
@@ -1777,7 +1797,9 @@ bool TTri::TriangulateSplit_DBA( int flattenAxis, const vector < vec3d > &ptvec,
     }
 #endif
 
-    IDelaBella2 < double > * idb = IDelaBella2 < double > ::Create();
+    // One triangulator, kept from tri to tri, reuses its buffers.
+    thread_local DelaBellaHolder holder;
+    IDelaBella2 < double > * idb = holder.m_Idb;
 #ifdef DEBUG_TMESH
     idb->SetErrLog( dba_errlog, stdout );
 #endif
@@ -1797,9 +1819,7 @@ bool TTri::TriangulateSplit_DBA( int flattenAxis, const vector < vec3d > &ptvec,
         for ( int i = 0; i < tris; i++ )
         {
             // Note winding order!
-            connlist[i].push_back( dela->v[ 0 ]->i );
-            connlist[i].push_back( dela->v[ 1 ]->i );
-            connlist[i].push_back( dela->v[ 2 ]->i );
+            connlist[i] = { dela->v[ 0 ]->i, dela->v[ 1 ]->i, dela->v[ 2 ]->i };
 
             dela = dela->next;
         }
@@ -1843,8 +1863,6 @@ bool TTri::TriangulateSplit_DBA( int flattenAxis, const vector < vec3d > &ptvec,
 
     delete[] cloud;
     delete[] bounds;
-
-    idb->Destroy();
 
     return success;
 }
@@ -2274,7 +2292,6 @@ bool TBndBox::CheckIntersect( TBndBox* iBox  )
     }
     else
     {
-        int coplanarFlag = 0; // Must be initialized to 0 before use in tri_tri_intersection_test_3d
         vec3d e0;
         vec3d e1;
 
@@ -2286,6 +2303,7 @@ bool TBndBox::CheckIntersect( TBndBox* iBox  )
             {
                 TTri* t1 = iBox->m_TriVec[j];
 
+                int coplanarFlag = 0; // Must be initialized to 0 before use in tri_tri_intersection_test_3d
                 int iflag = tri_tri_intersection_test_3d(
                                 t0->m_N0->m_Pnt.v, t0->m_N1->m_Pnt.v, t0->m_N2->m_Pnt.v,
                                 t1->m_N0->m_Pnt.v, t1->m_N1->m_Pnt.v, t1->m_N2->m_Pnt.v,
@@ -2840,7 +2858,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
             {
                 vec3d prot1, prot2;
                 double theta1, theta2;
-                angle_pnt_2_plane( v0, norm, ptaxis, axis, mesh_verts[j], ccw, prot1, prot2, theta1, theta2 );
+                angle_pnt_2_plane_or_nan( v0, norm, ptaxis, axis, mesh_verts[j], ccw, prot1, prot2, theta1, theta2 );
 
                 theta_m[j] = theta1;
                 m_back[j] = prot1;
@@ -2872,7 +2890,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
             {
                 vec3d prot1, prot2;
                 double theta1, theta2;
-                angle_pnt_2_plane( m0, m_norm, ptaxis, axis, tri_verts[j], ccw, prot1, prot2, theta1, theta2 );
+                angle_pnt_2_plane_or_nan( m0, m_norm, ptaxis, axis, tri_verts[j], ccw, prot1, prot2, theta1, theta2 );
 
                 if ( angle_less( theta1, curr_min_angle ) && PtInTri( m0, m1, m2, prot1 ) )
                 {
@@ -2921,7 +2939,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
                             vec3d pm = mesh_verts[ia] + tm * ( mesh_verts[ib] - mesh_verts[ia] );
                             vec3d prot1, prot2;
                             double theta1, theta2;
-                            angle_pnt_2_plane( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
+                            angle_pnt_2_plane_or_nan( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
                             double sm = dot( norm, cross( t_edge, prot1 - tri_verts[ja] ) );
                             if ( sm * sa >= 0.0 )
                             {
@@ -2937,7 +2955,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
                         vec3d pm = mesh_verts[ia] + tm * ( mesh_verts[ib] - mesh_verts[ia] );
                         vec3d prot1, prot2;
                         double theta1, theta2;
-                        angle_pnt_2_plane( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
+                        angle_pnt_2_plane_or_nan( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
 
                         if ( angle_less( theta1, curr_min_angle ) && PtInTri( v0, v1, v2, prot1 ) )
                         {
@@ -2964,7 +2982,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
                             vec3d pm = mesh_verts[ia] + tm * ( mesh_verts[ib] - mesh_verts[ia] );
                             vec3d prot1, prot2;
                             double theta1, theta2;
-                            angle_pnt_2_plane( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
+                            angle_pnt_2_plane_or_nan( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
                             double sm_b = dot( norm, cross( t_edge, prot2 - tri_verts[ja] ) );
                             if ( sm_b * sa_b >= 0.0 )
                             {
@@ -2980,7 +2998,7 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
                         vec3d pm = mesh_verts[ia] + tm * ( mesh_verts[ib] - mesh_verts[ia] );
                         vec3d prot1, prot2;
                         double theta1, theta2;
-                        angle_pnt_2_plane( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
+                        angle_pnt_2_plane_or_nan( v0, norm, ptaxis, axis, pm, ccw, prot1, prot2, theta1, theta2 );
 
                         if ( angle_less( theta2, curr_min_angle ) && PtInTri( v0, v1, v2, prot2 ) )
                         {
@@ -3002,6 +3020,8 @@ double TBndBox::MinAngleTri( const vec3d &norm, const vec3d &v0, const vec3d &v1
 // This avoids lots of pedantic intersections.
 // However, this check is somewhat slow and is not needed in the normal case of intersecting independent
 // meshes.
+static void RecordTouch( TTri* t0, TTri* t1 );
+
 void TBndBox::Intersect( TBndBox* iBox, bool UWFlag, bool checkSharedEdges )
 {
 #ifdef DEBUG_TMESH
@@ -3052,6 +3072,10 @@ void TBndBox::Intersect( TBndBox* iBox, bool UWFlag, bool checkSharedEdges )
 
                 if ( checkSharedEdges && t0->ShareEdge( t1 ) )
                 {
+                    if ( !UWFlag )
+                    {
+                        RecordTouch( t0, t1 );
+                    }
                     continue;
                 }
 
@@ -3063,6 +3087,17 @@ void TBndBox::Intersect( TBndBox* iBox, bool UWFlag, bool checkSharedEdges )
                                 t0->m_N0->m_Pnt.v, t0->m_N1->m_Pnt.v, t0->m_N2->m_Pnt.v,
                                 t1->m_N0->m_Pnt.v, t1->m_N1->m_Pnt.v, t1->m_N2->m_Pnt.v,
                                 &coplanarFlag, e0.v, e1.v );
+
+                if ( iflag && !UWFlag )
+                {
+                    RecordTouch( t0, t1 );
+                }
+
+                if ( iflag && ( coplanarFlag || dist( e0, e1 ) <= tol ) )
+                {
+                    t0->m_ContactFlag = true;
+                    t1->m_ContactFlag = true;
+                }
 
                 if ( iflag && !coplanarFlag )
                 {
@@ -3202,6 +3237,8 @@ void TBndBox::Intersect( TBndBox* iBox, bool UWFlag, bool checkSharedEdges )
                                 // tri_tri_intersection_test_3d() above gives bonkers results in situations with
                                 // two triangles that share a point along a colinear edge.  The resulting intersection
                                 // segment fails this InTri() test, so this code seems to filter this failure out.
+                                t0->m_ContactFlag = true;
+                                t1->m_ContactFlag = true;
                                 continue;
                             }
 
@@ -3381,6 +3418,7 @@ void TMesh::Init()
     m_ShellMassArea = 0;
     m_ShellFlag = false;
     m_DeleteMeFlag = false;
+    m_RecordTouches = false;
     m_TheoArea = m_WetArea = 0.0;
     m_TheoVol    = m_WetVol = 0.0;
     m_SurfNum = 0;
@@ -3406,6 +3444,8 @@ TMesh::~TMesh()
 
 void TMesh::Wype()
 {
+    ClearTouches();
+
     for ( int i = 0 ; i < ( int )m_TVec.size() ; i++ )
     {
         delete m_TVec[i];
@@ -3465,6 +3505,7 @@ void TMesh::copy( TMesh* m )
         tri->m_iQuad    = m->m_TVec[i]->m_iQuad;
         tri->m_jref     = m->m_TVec[i]->m_jref;
         tri->m_kref     = m->m_TVec[i]->m_kref;
+        tri->m_FanID    = m->m_TVec[i]->m_FanID;
         tri->m_ID    = m->m_TVec[i]->m_ID;
         tri->m_Tags = m->m_TVec[i]->m_Tags;
         tri->m_GeomID = m->m_TVec[i]->m_GeomID;
@@ -3507,6 +3548,7 @@ void TMesh::copyPlaced( TMesh* m, const Matrix4d &mat, bool flipnormal )
         tri->m_iQuad    = m->m_TVec[i]->m_iQuad;
         tri->m_jref     = m->m_TVec[i]->m_jref;
         tri->m_kref     = m->m_TVec[i]->m_kref;
+        tri->m_FanID    = m->m_TVec[i]->m_FanID;
         tri->m_ID    = m->m_TVec[i]->m_ID;
         tri->m_Tags = m->m_TVec[i]->m_Tags;
         tri->m_GeomID = m->m_TVec[i]->m_GeomID;
@@ -3563,6 +3605,7 @@ void TMesh::copyFewerNodes( TMesh* m )
         tri->m_iQuad = m->m_TVec[i]->m_iQuad;
         tri->m_jref = m->m_TVec[i]->m_jref;
         tri->m_kref = m->m_TVec[i]->m_kref;
+        tri->m_FanID = m->m_TVec[i]->m_FanID;
         tri->m_ID = m->m_TVec[i]->m_ID;
         tri->m_Tags = m->m_TVec[i]->m_Tags;
         tri->m_GeomID = m->m_TVec[i]->m_GeomID;
@@ -3593,6 +3636,7 @@ void TMesh::CopyFlatten( TMesh* m )
                     m_TVec.back()->m_Tags = s_tri->m_Tags;
                     m_TVec.back()->m_jref = s_tri->m_jref;
                     m_TVec.back()->m_kref = s_tri->m_kref;
+                    m_TVec.back()->m_FanID = s_tri->m_FanID;
                     m_TVec.back()->m_ID = s_tri->m_ID;
                     m_TVec.back()->m_GeomID = s_tri->m_GeomID;
                     m_TVec.back()->m_Density = s_tri->m_Density;
@@ -3607,6 +3651,7 @@ void TMesh::CopyFlatten( TMesh* m )
                 m_TVec.back()->m_Tags = orig_tri->m_Tags;
                 m_TVec.back()->m_jref = orig_tri->m_jref;
                 m_TVec.back()->m_kref = orig_tri->m_kref;
+                m_TVec.back()->m_FanID = orig_tri->m_FanID;
                 m_TVec.back()->m_ID = orig_tri->m_ID;
                 m_TVec.back()->m_GeomID = orig_tri->m_GeomID;
                 m_TVec.back()->m_Density = orig_tri->m_Density;
@@ -3692,6 +3737,7 @@ void TMesh::FlattenInPlace()
                     m_TVec.back()->m_Tags = s_tri->m_Tags;
                     m_TVec.back()->m_jref = s_tri->m_jref;
                     m_TVec.back()->m_kref = s_tri->m_kref;
+                    m_TVec.back()->m_FanID = s_tri->m_FanID;
                     m_TVec.back()->m_ID = s_tri->m_ID;
                     m_TVec.back()->m_GeomID = s_tri->m_GeomID;
                     m_TVec.back()->m_Density = s_tri->m_Density;
@@ -3706,6 +3752,7 @@ void TMesh::FlattenInPlace()
                 m_TVec.back()->m_Tags = orig_tri->m_Tags;
                 m_TVec.back()->m_jref = orig_tri->m_jref;
                 m_TVec.back()->m_kref = orig_tri->m_kref;
+                m_TVec.back()->m_FanID = orig_tri->m_FanID;
                 m_TVec.back()->m_ID = orig_tri->m_ID;
                 m_TVec.back()->m_GeomID = orig_tri->m_GeomID;
                 m_TVec.back()->m_Density = orig_tri->m_Density;
@@ -4109,6 +4156,46 @@ void TMesh::MergeTMeshes( const TMesh* tm )
 void TMesh::Intersect( TMesh* tm, bool UWFlag, bool checkSharedEdges )
 {
     m_TBox.Intersect( &tm->m_TBox, UWFlag, checkSharedEdges );
+
+    if ( !UWFlag && m_RecordTouches && tm->m_RecordTouches )
+    {
+        m_TouchKnown.insert( tm );
+        tm->m_TouchKnown.insert( this );
+    }
+}
+
+void TMesh::RecordTouches()
+{
+    ClearTouches();
+    m_RecordTouches = true;
+}
+
+void TMesh::AddTouch( TTri* tri, TMesh* tm )
+{
+    vector < TMesh* > &touch = m_TouchMap[ tri ];
+    if ( std::find( touch.begin(), touch.end(), tm ) == touch.end() )
+    {
+        touch.push_back( tm );
+    }
+}
+
+void TMesh::ClearTouches()
+{
+    m_RecordTouches = false;
+    m_TouchMap.clear();
+    m_TouchKnown.clear();
+}
+
+// Two tris of different meshes that meet: each mesh touches the other's tri.
+static void RecordTouch( TTri* t0, TTri* t1 )
+{
+    TMesh* m0 = t0->GetTMeshPtr();
+    TMesh* m1 = t1->GetTMeshPtr();
+    if ( m0 && m1 && m0 != m1 && m0->m_RecordTouches && m1->m_RecordTouches )
+    {
+        m0->AddTouch( t0, m1 );
+        m1->AddTouch( t1, m0 );
+    }
 }
 
 bool TMesh::CheckIntersect( TMesh* tm )
@@ -4223,10 +4310,14 @@ void TMesh::MakeFromPGMesh( PGMesh *m )
             vec3d uw2( uw.x(), uw.y(), 0.0 );
             inod++;
 
-            AddTri( v0, v1, v2, norm, uw0, uw1, uw2, iQuad, jref, kref );
+            if ( !AddTri( v0, v1, v2, norm, uw0, uw1, uw2, iQuad, jref, kref ) )
+            {
+                continue;
+            }
             TTri* tri = m_TVec.back();
 
             tri->m_Tags = tags;
+            tri->m_FanID = ( *f )->m_FanID;
         }
     }
 }
@@ -4306,6 +4397,7 @@ void TMesh::SubMesh( int imesh, TMesh *tm )
             t->m_iQuad = torig->m_iQuad;
             t->m_jref = torig->m_jref;
             t->m_kref = torig->m_kref;
+            t->m_FanID = torig->m_FanID;
             t->m_ID = torig->m_ID;
 
             m_TVec.push_back( t );
@@ -4357,6 +4449,7 @@ void TMesh::MakeUWTMesh( TMesh & tm )
         t->m_iQuad = ti->m_iQuad;
         t->m_jref = ti->m_jref;
         t->m_kref = ti->m_kref;
+        t->m_FanID = ti->m_FanID;
 
         tm.m_TVec.push_back( t );
     }
@@ -4741,6 +4834,66 @@ void TMesh::IgnoreNone()
     }
 }
 
+// Which meshes a piece of the tri m_TVec[ parent ] is inside.  The first piece decided casts rays at
+// every candidate; the others take its answer for each mesh known not to touch the tri, and cast rays
+// only at the rest.  Every piece of a tri with a piece on another mesh's face casts at every candidate,
+// as that mesh need not touch the tri.
+void TMesh::DeterIntExtPiece( TTri* piece, int parent, const vector< TMesh* >& meshVec, const vec3d &dir, int own,
+                              const vector< TMeshFaceZone > & zones, const vector < int > & cand,
+                              const vector < bool > & known, const vector < bool > & coinc_parent,
+                              vector < TTri* > & decided )
+{
+    if ( coinc_parent[ parent ] )
+    {
+        DeterIntExtTri( piece, meshVec, dir, own, zones, cand );
+        return;
+    }
+
+    TTri* ref = decided[ parent ];
+    if ( !ref )
+    {
+        DeterIntExtTri( piece, meshVec, dir, own, zones, cand );
+        decided[ parent ] = piece;
+        return;
+    }
+
+    const vector < TMesh* > *touch = nullptr;
+    std::unordered_map < TTri*, vector < TMesh* > >::const_iterator it = m_TouchMap.find( m_TVec[ parent ] );
+    if ( it != m_TouchMap.end() )
+    {
+        touch = &it->second;
+    }
+
+    vector < int > cast;
+    for ( int c = 0 ; c < ( int )cand.size() ; c++ )
+    {
+        TMesh* tm = meshVec[ cand[c] ];
+        if ( !known[c] || ( touch && std::find( touch->begin(), touch->end(), tm ) != touch->end() ) )
+        {
+            cast.push_back( cand[c] );
+        }
+    }
+
+    DeterIntExtTri( piece, meshVec, dir, own, zones, cast );
+
+    // The rest as the first piece has them, then the mesh the piece takes its mass properties from.
+    int prior = -1;
+    for ( int m = 0 ; m < ( int )meshVec.size() ; m++ )
+    {
+        if ( !piece->m_insideSurf[m] && ref->m_insideSurf[m] &&
+             std::find( cast.begin(), cast.end(), m ) == cast.end() )
+        {
+            piece->m_insideSurf[m] = true;
+        }
+        if ( piece->m_insideSurf[m] && meshVec[m]->m_MassPrior > prior )
+        {
+            piece->m_GeomID = meshVec[m]->m_OriginGeomID;
+            piece->m_Density = meshVec[m]->m_Density;
+            prior = meshVec[m]->m_MassPrior;
+        }
+    }
+}
+
 void TMesh::DeterIntExt( const vector< TMesh* >& meshVec, const vec3d &dir )
 {
     vector< TMeshFaceZone > zones;
@@ -4755,22 +4908,494 @@ void TMesh::DeterIntExt( const vector< TMesh* >& meshVec, const vec3d &dir )
         }
     }
 
+    // Only a mesh whose zone meets this mesh's box can hold one of its tris.
+    BndBox box;
     for ( int t = 0 ; t < ( int )m_TVec.size() ; t++ )
     {
         TTri* tri = m_TVec[t];
+        box.Update( tri->m_N0->m_Pnt );
+        box.Update( tri->m_N1->m_Pnt );
+        box.Update( tri->m_N2->m_Pnt );
+    }
 
-        //==== Do Interior Tris ====//
-        if ( tri->m_SplitVec.size() )
+    vector < int > cand;
+    for ( int m = 0 ; m < ( int )meshVec.size() ; m++ )
+    {
+        if ( meshVec[m] != this && meshVec[m]->m_ThickSurf &&
+             zones[m].m_Lo.x() <= box.GetMax().x() && zones[m].m_Hi.x() >= box.GetMin().x() &&
+             zones[m].m_Lo.y() <= box.GetMax().y() && zones[m].m_Hi.y() >= box.GetMin().y() &&
+             zones[m].m_Lo.z() <= box.GetMax().z() && zones[m].m_Hi.z() >= box.GetMin().z() )
         {
-            for ( int s = 0 ; s < ( int )tri->m_SplitVec.size() ; s++ )
+            cand.push_back( m );
+        }
+    }
+
+    // Tris of one region are inside the same meshes, as no intersection crosses it.  Rays from tris
+    // spread over a region decide it; when they disagree, a curve the regions could not see crosses
+    // it, and every tri of it is decided by its own rays.
+    vector < TTri* > leaves;
+    vector < int > leaf_parent;
+    vector < vector < int > > regions;
+    BuildRegions( leaves, leaf_parent, regions );
+
+    // A piece of a split tri differs from another piece of it only in the meshes that touch the tri, so
+    // once one piece is decided, the rest cast rays only at those.
+    vector < bool > known( cand.size(), false );
+    for ( int c = 0 ; c < ( int )cand.size() ; c++ )
+    {
+        known[c] = m_TouchKnown.count( meshVec[ cand[c] ] ) > 0;
+    }
+    vector < TTri* > decided( m_TVec.size(), nullptr );
+
+    // A tri on another mesh's face is decided by the faces, which can differ from its neighbors'
+    // answer with no intersection between them, so it is decided alone.
+    vector < bool > coinc( leaves.size(), false );
+    vector < bool > coinc_parent( m_TVec.size(), false );
+    for ( int i = 0 ; i < ( int )leaves.size() ; i++ )
+    {
+        if ( OnCoincidentFace( leaves[i], meshVec, own, zones, cand ) )
+        {
+            coinc[i] = true;
+            coinc_parent[ leaf_parent[i] ] = true;
+        }
+    }
+
+    for ( int r = 0 ; r < ( int )regions.size() ; r++ )
+    {
+        vector < int > reg;
+        reg.reserve( regions[r].size() );
+        for ( int i = 0 ; i < ( int )regions[r].size() ; i++ )
+        {
+            int leaf = regions[r][i];
+            if ( coinc[leaf] )
             {
-                DeterIntExtTri( tri->m_SplitVec[s], meshVec, dir, own, zones );
+                DeterIntExtTri( leaves[leaf], meshVec, dir, own, zones, cand );
+            }
+            else
+            {
+                reg.push_back( leaf );
             }
         }
-        else
+        int n = ( int )reg.size();
+        if ( n == 0 )
         {
-            DeterIntExtTri( tri, meshVec, dir, own, zones );
+            continue;
         }
+
+        int k = std::max( 3, ( int )std::ceil( std::sqrt( ( double )n ) ) );
+        if ( k >= n )
+        {
+            for ( int i = 0 ; i < n ; i++ )
+            {
+                DeterIntExtPiece( leaves[ reg[i] ], leaf_parent[ reg[i] ], meshVec, dir, own, zones, cand, known, coinc_parent, decided );
+            }
+            continue;
+        }
+
+        vector < bool > is_sample( n, false );
+        TTri* first = nullptr;
+        bool agree = true;
+        for ( int j = 0 ; j < k ; j++ )
+        {
+            int i = ( int )( ( ( long long )j * n ) / k );
+            is_sample[i] = true;
+            TTri* tri = leaves[ reg[i] ];
+            DeterIntExtTri( tri, meshVec, dir, own, zones, cand );
+            if ( !first )
+            {
+                first = tri;
+            }
+            else if ( tri->m_insideSurf != first->m_insideSurf )
+            {
+                agree = false;
+            }
+        }
+
+        bool any_inside = false;
+        for ( int m = 0 ; m < ( int )first->m_insideSurf.size() ; m++ )
+        {
+            if ( first->m_insideSurf[m] )
+            {
+                any_inside = true;
+            }
+        }
+
+        for ( int i = 0 ; i < n ; i++ )
+        {
+            if ( is_sample[i] )
+            {
+                continue;
+            }
+
+            TTri* tri = leaves[ reg[i] ];
+            if ( !agree )
+            {
+                DeterIntExtPiece( tri, leaf_parent[ reg[i] ], meshVec, dir, own, zones, cand, known, coinc_parent, decided );
+                continue;
+            }
+
+            tri->m_IgnoreTriFlag = false;
+            tri->m_insideSurf = first->m_insideSurf;
+            if ( any_inside )
+            {
+                tri->m_GeomID = first->m_GeomID;
+                tri->m_Density = first->m_Density;
+            }
+        }
+    }
+
+    ClearTouches();
+}
+
+// An edge of a split tri, by its nodes in address order.
+struct TSubEdge
+{
+    TNode* m_A;
+    TNode* m_B;
+    int m_Leaf;
+};
+
+static bool SubEdgeLess( const TSubEdge &x, const TSubEdge &y )
+{
+    if ( x.m_A != y.m_A )
+    {
+        return std::less < TNode* >()( x.m_A, y.m_A );
+    }
+    return std::less < TNode* >()( x.m_B, y.m_B );
+}
+
+// A piece of a tri's edge, as a parameter range along the original tri's edge (corners in address
+// order) it lies on.
+struct TPerimSeg
+{
+    TNode* m_C0;
+    TNode* m_C1;
+    int m_Leaf;
+    int m_Parent;
+    double m_T0;
+    double m_T1;
+};
+
+static bool PerimSegLess( const TPerimSeg &x, const TPerimSeg &y )
+{
+    if ( x.m_C0 != y.m_C0 )
+    {
+        return std::less < TNode* >()( x.m_C0, y.m_C0 );
+    }
+    return std::less < TNode* >()( x.m_C1, y.m_C1 );
+}
+
+static int RegionRoot( vector < int > & up, int i )
+{
+    while ( up[i] != i )
+    {
+        up[i] = up[ up[i] ];
+        i = up[i];
+    }
+    return i;
+}
+
+static void RegionJoin( vector < int > & up, int a, int b )
+{
+    a = RegionRoot( up, a );
+    b = RegionRoot( up, b );
+    if ( a < b )
+    {
+        up[b] = a;
+    }
+    else if ( b < a )
+    {
+        up[a] = b;
+    }
+}
+
+// The squared distance from p to the segment p0-p1, however short the segment is.
+static double SegDistSquared( const vec3d &p, const vec3d &p0, const vec3d &p1 )
+{
+    vec3d d = p1 - p0;
+    double len2 = dot( d, d );
+    double t = 0.0;
+    if ( len2 > 0.0 )
+    {
+        t = dot( p - p0, d ) / len2;
+        t = std::max( 0.0, std::min( 1.0, t ) );
+    }
+    return dist_squared( p, p0 + d * t );
+}
+
+// Whether a-b lies along one of the tri's intersection edges: both ends within tol of it.
+static bool OnISectEdge( TTri* tri, TNode* a, TNode* b, double tol )
+{
+    double tol2 = tol * tol;
+    vec3d pa = a->GetXYZPnt();
+    vec3d pb = b->GetXYZPnt();
+    for ( int i = 0 ; i < ( int )tri->m_ISectEdgeVec.size() ; i++ )
+    {
+        vec3d p0 = tri->m_ISectEdgeVec[i]->m_N0->GetXYZPnt();
+        vec3d p1 = tri->m_ISectEdgeVec[i]->m_N1->GetXYZPnt();
+        if ( SegDistSquared( pa, p0, p1 ) <= tol2 && SegDistSquared( pb, p0, p1 ) <= tol2 )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether every intersection edge of the tri ends on its perimeter or at another intersection edge, so
+// the curves through it are unbroken.  An end anywhere else is a curve the intersection lost.
+static bool ISectEdgesClosed( TTri* tri, double tol )
+{
+    double tol2 = tol * tol;
+    vec3d c[3] = { tri->m_N0->GetXYZPnt(), tri->m_N1->GetXYZPnt(), tri->m_N2->GetXYZPnt() };
+    int n = ( int )tri->m_ISectEdgeVec.size();
+    for ( int i = 0 ; i < n ; i++ )
+    {
+        for ( int k = 0 ; k < 2 ; k++ )
+        {
+            TNode* nd = tri->m_ISectEdgeVec[i]->m_N0;
+            if ( k == 1 )
+            {
+                nd = tri->m_ISectEdgeVec[i]->m_N1;
+            }
+            vec3d p = nd->GetXYZPnt();
+
+            bool met = false;
+            for ( int e = 0 ; e < 3 && !met ; e++ )
+            {
+                double t;
+                vec3d pon;
+                if ( pointSegDistSquared( p, c[e], c[ ( e + 1 ) % 3 ], t, pon ) <= tol2 )
+                {
+                    met = true;
+                }
+            }
+            for ( int j = 0 ; j < n && !met ; j++ )
+            {
+                if ( j != i &&
+                     ( dist_squared( p, tri->m_ISectEdgeVec[j]->m_N0->GetXYZPnt() ) <= tol2 ||
+                       dist_squared( p, tri->m_ISectEdgeVec[j]->m_N1->GetXYZPnt() ) <= tol2 ) )
+                {
+                    met = true;
+                }
+            }
+            if ( !met )
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Where a-b lies along c0-c1, as the parameter of each end.  False when either end is off the line.
+static bool OnTriEdge( const vec3d &c0, const vec3d &c1, const vec3d &a, const vec3d &b, double &ta, double &tb )
+{
+    vec3d d = c1 - c0;
+    double len2 = dot( d, d );
+    if ( len2 <= 0.0 )
+    {
+        return false;
+    }
+    ta = dot( a - c0, d ) / len2;
+    tb = dot( b - c0, d ) / len2;
+    double tol2 = 1e-12 * len2;
+    if ( dist_squared( a, c0 + d * ta ) > tol2 || dist_squared( b, c0 + d * tb ) > tol2 )
+    {
+        return false;
+    }
+    return true;
+}
+
+// A piece of corner c0-c1 from t0 to t1, with the corners in address order.
+static void AddPerimSeg( vector < TPerimSeg > & perim, TNode* c0, TNode* c1, double t0, double t1, int leaf, int parent )
+{
+    if ( std::less < TNode* >()( c1, c0 ) )
+    {
+        std::swap( c0, c1 );
+        t0 = 1.0 - t0;
+        t1 = 1.0 - t1;
+    }
+    TPerimSeg seg;
+    seg.m_C0 = c0;
+    seg.m_C1 = c1;
+    seg.m_Leaf = leaf;
+    seg.m_Parent = parent;
+    seg.m_T0 = std::min( t0, t1 );
+    seg.m_T1 = std::max( t0, t1 );
+    perim.push_back( seg );
+}
+
+// The leaf tris (split tris, or the tri itself when unsplit) grouped into regions no intersection
+// crosses: neighbors are joined across an edge unless an intersection edge lies along it.  Where it
+// is unsure -- pieces of a shared edge that do not match end to end, an edge between two intersection
+// points, more than two tris on an edge, an unsplit tri with intersections, a tri touching another
+// where the intersection left no edge, a tri whose intersection edges stop short -- it leaves them
+// apart.
+void TMesh::BuildRegions( vector < TTri* > & leaves, vector < int > & leaf_parent, vector < vector < int > > & regions )
+{
+    leaves.clear();
+    leaf_parent.clear();
+    regions.clear();
+
+    vector < int > up;
+    vector < TPerimSeg > perim;
+    vector < TSubEdge > edges;
+
+    for ( int t = 0 ; t < ( int )m_TVec.size() ; t++ )
+    {
+        TTri* tri = m_TVec[t];
+        TNode* corner[3] = { tri->m_N0, tri->m_N1, tri->m_N2 };
+
+        if ( tri->m_SplitVec.empty() )
+        {
+            int leaf = ( int )leaves.size();
+            leaves.push_back( tri );
+            leaf_parent.push_back( t );
+            up.push_back( leaf );
+            if ( tri->m_ISectEdgeVec.empty() && !tri->m_ContactFlag )
+            {
+                for ( int e = 0 ; e < 3 ; e++ )
+                {
+                    AddPerimSeg( perim, corner[e], corner[ ( e + 1 ) % 3 ], 0.0, 1.0, leaf, t );
+                }
+            }
+            continue;
+        }
+
+        int first = ( int )leaves.size();
+        int nsub = ( int )tri->m_SplitVec.size();
+        edges.clear();
+        for ( int s = 0 ; s < nsub ; s++ )
+        {
+            TTri* sub = tri->m_SplitVec[s];
+            leaves.push_back( sub );
+            leaf_parent.push_back( t );
+            up.push_back( first + s );
+
+            TNode* sn[3] = { sub->m_N0, sub->m_N1, sub->m_N2 };
+            for ( int e = 0 ; e < 3 ; e++ )
+            {
+                TSubEdge se;
+                se.m_A = sn[e];
+                se.m_B = sn[ ( e + 1 ) % 3 ];
+                se.m_Leaf = first + s;
+                if ( std::less < TNode* >()( se.m_B, se.m_A ) )
+                {
+                    std::swap( se.m_A, se.m_B );
+                }
+                edges.push_back( se );
+            }
+        }
+        // Nodes closer than this were merged by the split; an edge this close to an intersection edge
+        // lies along it.
+        double tol = ON_EDGE_TOL;
+        for ( int c = 0 ; c < 3 ; c++ )
+        {
+            tol = std::max( tol, 1e-6 * dist( corner[c]->m_Pnt, corner[ ( c + 1 ) % 3 ]->m_Pnt ) );
+        }
+
+        if ( tri->m_ContactFlag || !ISectEdgesClosed( tri, tol ) )
+        {
+            continue;
+        }
+        std::sort( edges.begin(), edges.end(), SubEdgeLess );
+
+        int i = 0;
+        while ( i < ( int )edges.size() )
+        {
+            int j = i + 1;
+            while ( j < ( int )edges.size() && edges[j].m_A == edges[i].m_A && edges[j].m_B == edges[i].m_B )
+            {
+                j++;
+            }
+
+            TNode* a = edges[i].m_A;
+            TNode* b = edges[i].m_B;
+            bool barrier = ( a->m_IsectFlag && b->m_IsectFlag ) || OnISectEdge( tri, a, b, tol );
+
+            if ( !barrier && j - i == 2 )
+            {
+                // Inside the tri, between two of its pieces.
+                RegionJoin( up, edges[i].m_Leaf, edges[i + 1].m_Leaf );
+            }
+            else if ( !barrier && j - i == 1 )
+            {
+                // On one of the tri's own edges.
+                for ( int c = 0 ; c < 3 ; c++ )
+                {
+                    double ta, tb;
+                    if ( OnTriEdge( corner[c]->m_Pnt, corner[ ( c + 1 ) % 3 ]->m_Pnt, a->m_Pnt, b->m_Pnt, ta, tb ) )
+                    {
+                        AddPerimSeg( perim, corner[c], corner[ ( c + 1 ) % 3 ], ta, tb, edges[i].m_Leaf, t );
+                        break;
+                    }
+                }
+            }
+            i = j;
+        }
+    }
+
+    // Join pieces of a shared edge that match end to end, between the two tris that share it.
+    std::sort( perim.begin(), perim.end(), PerimSegLess );
+    double eps = 1e-6;
+    int i = 0;
+    while ( i < ( int )perim.size() )
+    {
+        int j = i + 1;
+        while ( j < ( int )perim.size() && perim[j].m_C0 == perim[i].m_C0 && perim[j].m_C1 == perim[i].m_C1 )
+        {
+            j++;
+        }
+
+        int p0 = perim[i].m_Parent;
+        int p1 = -1;
+        bool two = true;
+        for ( int k = i + 1 ; k < j ; k++ )
+        {
+            if ( perim[k].m_Parent != p0 )
+            {
+                if ( p1 < 0 )
+                {
+                    p1 = perim[k].m_Parent;
+                }
+                else if ( perim[k].m_Parent != p1 )
+                {
+                    two = false;
+                }
+            }
+        }
+
+        if ( two && p1 >= 0 )
+        {
+            for ( int k = i ; k < j ; k++ )
+            {
+                if ( perim[k].m_Parent != p0 )
+                {
+                    continue;
+                }
+                for ( int q = i ; q < j ; q++ )
+                {
+                    if ( perim[q].m_Parent == p1 &&
+                         std::abs( perim[k].m_T0 - perim[q].m_T0 ) < eps && std::abs( perim[k].m_T1 - perim[q].m_T1 ) < eps )
+                    {
+                        RegionJoin( up, perim[k].m_Leaf, perim[q].m_Leaf );
+                    }
+                }
+            }
+        }
+        i = j;
+    }
+
+    vector < int > index( leaves.size(), -1 );
+    for ( int i = 0 ; i < ( int )leaves.size() ; i++ )
+    {
+        int root = RegionRoot( up, i );
+        if ( index[root] < 0 )
+        {
+            index[root] = ( int )regions.size();
+            regions.push_back( vector < int > () );
+        }
+        regions[ index[root] ].push_back( i );
     }
 }
 
@@ -4791,13 +5416,20 @@ double TMesh::ComputeTheoArea()
         m_TagTheoAreaVec.resize( ntags, 0.0);
     }
 
+    // Neighboring tris mostly share tags, so the tag is looked up only when they change.
+    const vector < int > *last_tags = nullptr;
+    int itag = -1;
     for ( int t = 0 ; t < ( int )m_TVec.size() ; t++ )
     {
         double area = m_TVec[t]->ComputeArea();
         m_TheoArea += area;
         if ( ntags > 0 )
         {
-            int itag = SubSurfaceMgr.GetTag(m_TVec[t]->m_Tags) - 1;
+            if ( !last_tags || *last_tags != m_TVec[t]->m_Tags )
+            {
+                itag = SubSurfaceMgr.GetTag( m_TVec[t]->m_Tags ) - 1;
+                last_tags = &m_TVec[t]->m_Tags;
+            }
             if ( itag >= 0 && itag < ntags )
             {
                 m_TagTheoAreaVec[itag] += area;
@@ -4818,13 +5450,20 @@ double TMesh::ComputeWetArea()
         m_TagWetAreaVec.resize( ntags, 0.0);
     }
 
+    // Neighboring tris mostly share tags, so the tag is looked up only when they change.
+    const vector < int > *last_tags = nullptr;
+    int itag = -1;
     for ( int t = 0 ; t < ( int )m_TVec.size() ; t++ )
     {
         TTri* tri = m_TVec[t];
 
         // TMesh::SubTag guarantees that split tris have same tags as normal tris.
         // So, just look up tag index once per tri.
-        int itag = SubSurfaceMgr.GetTag( tri->m_Tags ) - 1;
+        if ( !last_tags || *last_tags != tri->m_Tags )
+        {
+            itag = SubSurfaceMgr.GetTag( tri->m_Tags ) - 1;
+            last_tags = &tri->m_Tags;
+        }
 
         //==== Do Interior Tris ====//
         if ( tri->m_SplitVec.size() )
@@ -4856,7 +5495,10 @@ double TMesh::ComputeWetArea()
             }
         }
     }
-    m_AreaCenter = m_AreaCenter/m_WetArea;
+    if ( m_WetArea > 0 )
+    {
+        m_AreaCenter = m_AreaCenter / m_WetArea;
+    }
     return m_WetArea;
 }
 
@@ -4983,7 +5625,10 @@ double TMesh::ComputeWaveDragArea( const std::unordered_map< string, int > &idma
             }
         }
     }
-    m_AreaCenter = m_AreaCenter/m_WetArea;
+    if ( m_WetArea > 0 )
+    {
+        m_AreaCenter = m_AreaCenter / m_WetArea;
+    }
     return m_WetArea;
 }
 
@@ -6644,10 +7289,96 @@ void TMesh::DeleteDupNodes()
 
 }
 
+// The master of a node indexed by its m_ID, or the node itself when it is not one of nodes.
+static TNode* MasterNode( TNode* nd, const vector < TNode* > & nodes, const vector < TNode* > & master )
+{
+    int id = nd->m_ID;
+    if ( id >= 0 && id < ( int )nodes.size() && nodes[id] == nd )
+    {
+        return master[id];
+    }
+    return nd;
+}
+
+// Merge coincident nodes, as BuildNodeMaps and DeleteDupNodes do, by each node's index: tris take their
+// nodes' masters, tris left degenerate are deleted, and the masters, in order, become the nodes.
 void TMesh::MatchNodes()
 {
-    BuildMergeMaps();
-    DeleteDupNodes();
+    int nnode = ( int )m_NVec.size();
+    if ( nnode == 0 )
+    {
+        return;
+    }
+
+    PntNodeCloud pnCloud;
+    pnCloud.ReserveMorePntNodes( nnode );
+    for ( int n = 0 ; n < nnode ; n++ )
+    {
+        pnCloud.AddPntNode( m_NVec[n]->m_Pnt );
+    }
+    IndexPntNodes( pnCloud, 1.0e-12 );
+
+    // Each node's master, found through its index, held in m_ID meanwhile.
+    vector < int > saved_id( nnode );
+    for ( int n = 0 ; n < nnode ; n++ )
+    {
+        saved_id[n] = m_NVec[n]->m_ID;
+        m_NVec[n]->m_ID = n;
+    }
+    vector < TNode* > master( nnode );
+    for ( int n = 0 ; n < nnode ; n++ )
+    {
+        if ( pnCloud.UsedNode( n ) )
+        {
+            master[n] = m_NVec[n];
+        }
+        else
+        {
+            master[n] = m_NVec[ pnCloud.GetNodeBaseIndex( n ) ];
+        }
+    }
+
+    vector< TTri* > tempTVec;
+    tempTVec.reserve( m_TVec.size() );
+    for ( int t = 0 ; t < ( int )m_TVec.size() ; t++ )
+    {
+        TTri* tri = m_TVec[t];
+        tri->m_N0 = MasterNode( tri->m_N0, m_NVec, master );
+        tri->m_N1 = MasterNode( tri->m_N1, m_NVec, master );
+        tri->m_N2 = MasterNode( tri->m_N2, m_NVec, master );
+        if ( tri->m_N0 != tri->m_N1 && tri->m_N0 != tri->m_N2 && tri->m_N1 != tri->m_N2 )
+        {
+            tempTVec.push_back( tri );
+        }
+        else
+        {
+            delete tri;
+        }
+    }
+    m_TVec = tempTVec;
+
+    vector < TNode* > keep;
+    keep.reserve( nnode );
+    for ( int n = 0 ; n < nnode ; n++ )
+    {
+        TNode* nd = m_NVec[n];
+        nd->m_ID = saved_id[n];
+        if ( master[n] == nd )
+        {
+            nd->m_TriVec.clear();
+            keep.push_back( nd );
+        }
+        else
+        {
+            delete nd;
+        }
+    }
+    m_NVec = keep;
+
+    m_NAMap.clear();
+    m_NSMMap.clear();
+    m_EAMap.clear();
+    m_ESMMap.clear();
 }
 
 void TMesh::CheckQualitySwapEdges()

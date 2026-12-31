@@ -19,6 +19,10 @@
 #include "BlankScreen.h"
 #include "BORScreen.h"
 #include "CloneScreen.h"
+#include "MdcBodScreen.h"
+#include "MdcProtubScreen.h"
+#include "MdcInletScreen.h"
+#include "MdcFinScreen.h"
 #include "CylinderScreen.h"
 #include "ConformalScreen.h"
 #include "CustomScreen.h"
@@ -78,6 +82,11 @@ public:
         m_VehSelected = true;
     }
 
+    void ClearVehSelectedFlag()
+    {
+        m_VehSelected = false;
+    }
+
     void UpdateGeomScreens();
 
     vector< VspScreen* > GetGeomScreenVec()
@@ -100,10 +109,16 @@ public:
     void Set( const std::string &geomID);
     void Toggle( const std::string &geomID ); // add to the selection, or take out of it
 
+    // Make these the active Geoms, as a selection made in the browser does.
+    void SetActiveGeoms( const vector < string > & geomIds );
+
     /*!
     * Push Pick button once.
     */
     void TriggerPickSwitch();
+
+    // Whether Pick mode is on.
+    bool IsPicking();
 
     void LoadDrawObjs( vector< DrawObj* > & draw_obj_vec );
 
@@ -181,6 +196,7 @@ protected:
     void LoadDisplayChoice();
     void UpdateDrawType();
     void GeomBrowserCallback();
+    ParmContainer* GetRenameableSelection();
     void SelectGeomBrowser( const string &geom_id = "NONE" );
     void NoShowActiveGeoms( bool flag );
     void SelectAll();

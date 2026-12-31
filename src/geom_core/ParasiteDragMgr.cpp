@@ -26,6 +26,7 @@ ParasiteDragMgrSingleton::ParasiteDragMgrSingleton() : ParmContainer()
     // Initial Values for certain variables
     SetDefaultStruct();
     m_Name = "ParasiteDragSettings";
+    SetReadsIntoSelf( true );
     m_FileName = "ParasiteDragBuildUp.csv";
     string groupname = "ParasiteDrag";
     m_LamCfEqnName = "Blasius";
@@ -288,7 +289,7 @@ void ParasiteDragMgrSingleton::LoadMainTableUserInputs()
                 m_geo_surfNum.push_back( 0 );
                 m_geo_expandedList.push_back( geom->m_ExpandedListFlag() );
 
-                if ( geom->GetBehaviorType() == CUSTOM_GEOM_TYPE )
+                if ( IsXSecSurfGeomType( geom->GetBehaviorType() ) )
                 {
                     if ( geom->GetSurfType( iref ) == vsp::NORMAL_SURF )
                     {
@@ -347,7 +348,7 @@ void ParasiteDragMgrSingleton::LoadMainTableUserInputs()
                     }
                     else
                     {
-                        if ( geom->GetBehaviorType() == CUSTOM_GEOM_TYPE )
+                        if ( IsXSecSurfGeomType( geom->GetBehaviorType() ) )
                         {
                             if ( geom->GetSurfType(j) == vsp::NORMAL_SURF )
                             {
@@ -3472,7 +3473,7 @@ string ParasiteDragMgrSingleton::ExportToCSV()
     }
 
     // Excres Related
-    res->Add( new NameValData( "Num_Excres", ( int )m_ExcresRowVec.size(), "Number of excressence contributions." ) );
+    res->Add( new NameValData( "Num_Excres", ( int )m_ExcresRowVec.size(), "Number of excrescence contributions." ) );
     res->Add( new NameValData( "Excres_Label", m_excres_Label, "Name." ) );
     res->Add( new NameValData( "Excres_Type", m_excres_Type, "Type." ) );
     res->Add( new NameValData( "Excres_Input", m_excres_Input, "Input value." ) );
@@ -3484,9 +3485,9 @@ string ParasiteDragMgrSingleton::ExportToCSV()
     res->Add( new NameValData( "Geom_f_Total", GetGeomfTotal(), "Geom drag area." ) );
     res->Add( new NameValData( "Geom_CD_Total", GetGeometryCD(), "Geom drag coefficient." ) );
     res->Add( new NameValData( "Geom_Perc_Total", GetGeomPercTotal(), "Geom percent of total CD." ) );
-    res->Add( new NameValData( "Excres_f_Total", GetExcresfTotal(), "Total excressence drag area." ) );
-    res->Add( new NameValData( "Excres_CD_Total", GetTotalExcresCD(), "Total excressence drag coefficient." ) );
-    res->Add( new NameValData( "Excres_Perc_Total", GetExcresPercTotal(), "Total excressence percent of CD." ) );
+    res->Add( new NameValData( "Excres_f_Total", GetExcresfTotal(), "Total excrescence drag area." ) );
+    res->Add( new NameValData( "Excres_CD_Total", GetTotalExcresCD(), "Total excrescence drag coefficient." ) );
+    res->Add( new NameValData( "Excres_Perc_Total", GetExcresPercTotal(), "Total excrescence percent of CD." ) );
     res->Add( new NameValData( "Total_f_Total", GetfTotal(), "Drag area." ) );
     res->Add( new NameValData( "Total_CD_Total", GetTotalCD(), "Drag coefficient." ) );
     res->Add( new NameValData( "Total_Perc_Total", GetPercTotal(), "Total percent of CD (should be 1.0)." ) );
@@ -3586,11 +3587,12 @@ xmlNodePtr ParasiteDragMgrSingleton::DecodeXml( xmlNodePtr & node )
         xmlNodePtr ExcresDragnode = XmlUtil::GetNode( ParasiteDragnode, "Excrescence", 0 );
 
         numExcres = XmlUtil::FindInt( ExcresDragnode, "NumExcres", 0 );
+        std::unordered_map< string, xmlNodePtr > excres_nodes = XmlUtil::GetNodeMap( ExcresDragnode );
 
         for ( int i = 0; i < numExcres; i++ )
         {
             snprintf( str, sizeof( str ),  "Excres_%i", i );
-            xmlNodePtr excresqualnode = XmlUtil::GetNode( ExcresDragnode, str, 0 );
+            xmlNodePtr excresqualnode = XmlUtil::FindNode( excres_nodes, str );
             if ( !excresqualnode )
             {
                 break;

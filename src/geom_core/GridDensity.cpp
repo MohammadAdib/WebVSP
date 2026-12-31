@@ -599,16 +599,6 @@ double LineSimpleSource::GetTargetLen( double base_len, vec3d & pos, const strin
         retlen = fract_len + fract_sqr * ( base_len - fract_len  );
     }
 
-    if ( retlen > base_len )
-    {
-        printf( "Ret Len\n" );
-    }
-    else if ( retlen < m_Len && retlen < m_Len2 )
-    {
-        printf( "Ret Len\n" );
-    }
-
-
     return retlen;
 }
 
@@ -821,7 +811,8 @@ void BoxSimpleSource::Update( Geom* geomPtr )
         double u = u1 + fu * ( u2 - u1 );
         for ( int j = 0 ; j < num_segs ; j++ )
         {
-            double w = m_WLoc1 + fu * ( m_WLoc2 - m_WLoc1 );
+            double fw = ( double )j / ( double )( num_segs - 1 );
+            double w = m_WLoc1 + fw * ( m_WLoc2 - m_WLoc1 );
             vec3d p = geomPtr->CompPnt01( m_SurfIndx, u, w );
             pVec.push_back( p );
             box.Update( p );
@@ -1210,6 +1201,15 @@ void GridDensity::Update( const double & scale )
     m_FarMaxGap.Activate();
     m_FarMaxGapFrac.Activate();
 
+    if ( m_WidthLimit() )
+    {
+        m_NWidthSeg.Activate();
+    }
+    else
+    {
+        m_NWidthSeg.Deactivate();
+    }
+
     double modellen = GetModelLen() * scale;
     double domainlen = GetDomainLen() * scale;
 
@@ -1274,6 +1274,12 @@ void GridDensity::Update( const double & scale )
 void GridDensity::InitParms()
 {
     m_RigorLimit.Init( "RigorLimit", m_GroupName, this, false, 0, 1 );
+
+    m_WidthLimit.Init( "WidthLimit", m_GroupName, this, true, 0, 1 );
+    m_WidthLimit.SetDescript( "Flag to limit mesh edge length to the width of a narrow surface." );
+
+    m_NWidthSeg.Init( "NWidthSeg", m_GroupName, this, 1, 1.0e-8, 1.0e12 );
+    m_NWidthSeg.SetDescript( "Number of edge segments across the width of a narrow surface" );
 
     m_BaseLen.Init( "BaseLen", m_GroupName, this, 0.5, 1.0e-8, 1.0e12 );
     m_BaseLen.SetDescript( "Maximum mesh edge length" );
@@ -1490,18 +1496,16 @@ void GridDensity::Show( bool flag )
 
 void GridDensity::Highlight( BaseSource * source )
 {
-    if ( source )
+    // With no current source, none is highlighted.
+    for ( int i = 0; i < ( int )m_Sources.size(); i++ )
     {
-        for ( int i = 0; i < ( int )m_Sources.size(); i++ )
+        if ( source && m_Sources[i]->m_OrigSourceID == source->GetID() )
         {
-            if( m_Sources[i]->m_OrigSourceID == source->GetID() )
-            {
-                m_Sources[i]->Highlight( true );
-            }
-            else
-            {
-                m_Sources[i]->Highlight( false );
-            }
+            m_Sources[i]->Highlight( true );
+        }
+        else
+        {
+            m_Sources[i]->Highlight( false );
         }
     }
 }
@@ -1557,6 +1561,15 @@ double CfdGridDensity::GetModelLen()
 double CfdGridDensity::GetDomainLen()
 {
     Vehicle* veh = VehicleMgr.GetVehicle();
+
+    if ( veh->GetCfdSettingsPtr()->m_FarCompFlag() )
+    {
+        Geom* g = veh->FindGeom( veh->GetCfdSettingsPtr()->GetFarGeomID() );
+        if ( g )
+        {
+            return g->GetBndBox().DiagDist();
+        }
+    }
 
     double l = veh->GetCfdSettingsPtr()->m_FarLength();
     double w = veh->GetCfdSettingsPtr()->m_FarWidth();

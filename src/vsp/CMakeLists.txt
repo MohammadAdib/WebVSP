@@ -4,6 +4,7 @@ CMAKE_MINIMUM_REQUIRED(VERSION 3.24)
 include(CTest)
 
 INCLUDE_DIRECTORIES(
+    ${CFD_MESH_INCLUDE_DIR}
     ${CLIPPER2_INCLUDE_DIR}
     ${CodeEli_INCLUDE_DIRS}
     ${CPPTEST_INCLUDE_DIR}
@@ -51,6 +52,7 @@ IF( NOT VSP_NO_GRAPHICS )
     APITestSuiteVSPAERO.cpp
     APITestSuiteParasiteDrag.cpp
     APITestSuiteCFDMesh.cpp
+    ParmIndexTestSuite.cpp
     ../vsp/main.h.in
     )
 
@@ -71,6 +73,7 @@ APITestSuiteMassProp.cpp
 APITestSuiteVSPAERO.cpp
 APITestSuiteParasiteDrag.cpp
 APITestSuiteCFDMesh.cpp
+ParmIndexTestSuite.cpp
 ../vsp/main.h.in
 )
 

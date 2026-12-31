@@ -30,9 +30,10 @@ bool NameCompare( const string &parmID_A, const string &parmID_B )
         ParmMgr.GetNames( parmID_B, c_name_B, g_name_B, p_name_B );
 
         // Check container names first
-        if ( c_name_A.compare( c_name_B ) != 0 )
+        int c = StringUtil::natural_compare( c_name_A, c_name_B );
+        if ( c != 0 )
         {
-            return c_name_A < c_name_B;
+            return c < 0;
         }
 
         string cAID = pA->GetContainerID();
@@ -45,15 +46,17 @@ bool NameCompare( const string &parmID_A, const string &parmID_B )
         }
 
         // Matching ID, sort by group
-        if ( g_name_A.compare( g_name_B ) != 0 )
+        c = StringUtil::natural_compare( g_name_A, g_name_B );
+        if ( c != 0 )
         {
-            return g_name_A < g_name_B;
+            return c < 0;
         }
 
         // Matching group, sort by parameter
-        if ( p_name_A.compare( p_name_B ) != 0 )
+        c = StringUtil::natural_compare( p_name_A, p_name_B );
+        if ( c != 0 )
         {
-            return p_name_A < p_name_B;
+            return c < 0;
         }
 
     }
@@ -68,9 +71,11 @@ bool NameCompare( const string &parmID_A, const string &parmID_B )
 ParmContainer::ParmContainer()
 {
     m_ID = GenerateID();
+    m_ReadsIntoSelf = false;
     m_Name = string( "Default" );
     m_LateUpdateFlag = true; // Force update first time through.
     m_ParmContainer_Type = vsp::ATTROBJ_FREE;
+    m_ListedFlag = true;
     AttachAttrCollection();
     ParmMgr.AddParmContainer( this );
 }
@@ -78,7 +83,30 @@ ParmContainer::ParmContainer()
 //==== Destructor ====//
 ParmContainer::~ParmContainer()
 {
+    // What still names this container as its parent is left with none.  Copied, as each one moves.
+    vector< ParmContainer* > children = ParmMgr.GetChildContainers( m_ID );
+    for ( int i = 0 ; i < ( int )children.size() ; i++ )
+    {
+        children[i]->SetParentContainer( string() );
+    }
+
+    ParmMgr.ParentContainerChanged( this, m_ParentContainer, string() );
     ParmMgr.RemoveParmContainer( this );
+}
+
+void ParmContainer::SetParentContainer( const string & id )
+{
+    // A container cannot be below itself: a parent that is this container, or sits below it, is refused.
+    for ( ParmContainer* p = ParmMgr.FindParmContainer( id ); p; p = p->GetParentContainerPtr() )
+    {
+        if ( p == this )
+        {
+            return;
+        }
+    }
+
+    ParmMgr.ParentContainerChanged( this, m_ParentContainer, id );
+    m_ParentContainer = id;
 }
 
 void ParmContainer::ParmChanged( Parm* parm_ptr, int type )
@@ -123,6 +151,72 @@ ParmContainer* ParmContainer::GetParentContainerPtr() const
     return ParmMgr.FindParmContainer( m_ParentContainer );
 }
 
+//==== Climb The Parents To The Top ====//
+ParmContainer* ParmContainer::GetTopContainer()
+{
+    ParmContainer* top = this;
+    for ( ParmContainer* p = GetParentContainerPtr(); p && top->GetListedFlag(); p = p->GetParentContainerPtr() )
+    {
+        top = p;
+    }
+    return top;
+}
+
+//==== The Parms Of This Container And Of Those Below It ====//
+void ParmContainer::GetParmIDsUnder( vector< string > & parm_ids )
+{
+    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
+    {
+        if ( ParmMgr.FindParm( m_ParmVec[i] ) )
+        {
+            parm_ids.push_back( m_ParmVec[i] );
+        }
+    }
+
+    const vector< ParmContainer* > & children = ParmMgr.GetChildContainers( m_ID );
+    for ( int i = 0 ; i < ( int )children.size() ; i++ )
+    {
+        if ( children[i]->GetListedFlag() )
+        {
+            children[i]->GetParmIDsUnder( parm_ids );
+        }
+    }
+}
+
+void ParmContainer::SetListedFlag( bool flag )
+{
+    if ( flag != m_ListedFlag )
+    {
+        m_ListedFlag = flag;
+        ParmMgr.IncNumParmChanges();
+    }
+}
+
+//==== Number The Groups Of This Container's Parms ====//
+void ParmContainer::SetGroupDisplaySuffix( int num )
+{
+    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
+    {
+        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
+        if ( p )
+        {
+            p->SetGroupDisplaySuffix( num );
+        }
+    }
+}
+
+void ParmContainer::SetGroupDisplayPrefix( const string & prefix )
+{
+    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
+    {
+        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
+        if ( p )
+        {
+            p->SetGroupDisplayPrefix( prefix );
+        }
+    }
+}
+
 //==== Create A Unique ID  =====//
 string ParmContainer::GenerateID()
 {
@@ -131,6 +225,9 @@ string ParmContainer::GenerateID()
 
 void ParmContainer::ChangeID( const string &id )
 {
+    // Whatever names this container as its parent goes on naming it.  Copied, as each one moves.
+    vector< ParmContainer* > children = ParmMgr.GetChildContainers( m_ID );
+
     ParmMgr.RemoveParmContainer( this );
 
     if( LinkMgr.CheckContainerRegistered( m_ID ) )
@@ -142,14 +239,9 @@ void ParmContainer::ChangeID( const string &id )
     m_ID = id;
     AttachAttrCollection();
 
-    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
+    for ( int i = 0 ; i < ( int )children.size() ; i++ )
     {
-        string pid = m_ParmVec[i];
-        Parm* p = ParmMgr.FindParm( pid );
-        if ( p )
-        {
-            p->ReSetLinkContainerID();
-        }
+        children[i]->SetParentContainer( m_ID );
     }
 
     ParmMgr.AddParmContainer( this );
@@ -182,6 +274,28 @@ void ParmContainer::SetName( const string& name, bool removeslashes )
     m_Name = temp_name;
 }
 
+//==== A Container's Own Parms By Their Group Names, As They Are Written To A File ====//
+// Each group's ( Parm ID, Parm name ) pairs, sorted by name; the groups in name order.
+typedef std::map< string, vector< std::pair< string, string > > > ParmGroups;
+
+static void GroupParms( const vector< string > & parm_ids, ParmGroups & groups )
+{
+    for ( int i = 0 ; i < ( int )parm_ids.size() ; i++ )
+    {
+        Parm* p = ParmMgr.FindParm( parm_ids[i] );
+        if ( p )
+        {
+            groups[ p->GetGroupName() ].push_back( std::pair< string, string >( parm_ids[i], p->GetName() ) );
+        }
+    }
+
+    ParmGroups::iterator iter;
+    for ( iter = groups.begin() ; iter != groups.end() ; ++iter )
+    {
+        sort( iter->second.begin(), iter->second.end(), ParmNameCompare );
+    }
+}
+
 //==== Encode Data Into XML Data Struct ====//
 xmlNodePtr ParmContainer::EncodeXml( xmlNodePtr & node )
 {
@@ -195,23 +309,18 @@ xmlNodePtr ParmContainer::EncodeXml( xmlNodePtr & node )
 
     xmlNodePtr gnode;
 
-    LoadGroupParmVec( m_ParmVec, false );
-    ParmMgr.IncNumParmChanges();
+    ParmGroups groups;
+    GroupParms( m_ParmVec, groups );
 
-    // Write groups in name order.  m_GroupParmMap's iteration order depends on
-    // its history, so it differs between a new and a reloaded model.
-    vector< string > group_names = m_GroupNames;
-    sort( group_names.begin(), group_names.end() );
-
-    for ( int i = 0 ; i < ( int )group_names.size() ; i++ )
+    ParmGroups::iterator groupIter;
+    for ( groupIter = groups.begin() ; groupIter != groups.end() ; ++groupIter )
     {
-        const string & name = group_names[i];
-        gnode = xmlNewChild( parmcontain_node, nullptr, BAD_CAST name.c_str(), nullptr );
+        gnode = xmlNewChild( parmcontain_node, nullptr, BAD_CAST groupIter->first.c_str(), nullptr );
 
         if ( gnode )
         {
             vector< std::pair< string, string > >::iterator parmIter;
-            for ( parmIter = m_GroupParmMap[name].begin(); parmIter != m_GroupParmMap[name].end(); ++parmIter )
+            for ( parmIter = groupIter->second.begin(); parmIter != groupIter->second.end(); ++parmIter )
             {
                 string parmID = parmIter->first;
                 Parm* p = ParmMgr.FindParm( parmID );
@@ -243,19 +352,20 @@ xmlNodePtr ParmContainer::DecodeXml( xmlNodePtr & node )
         SetName( XmlUtil::FindString(  child_node, "Name", m_Name ) );
     }
 
-    xmlNodePtr gnode;
+    ParmGroups groups;
+    GroupParms( m_ParmVec, groups );
 
-    LoadGroupParmVec( m_ParmVec, false );
-    ParmMgr.IncNumParmChanges();
+    unordered_map< string, xmlNodePtr > group_nodes = XmlUtil::GetNodeMap( child_node );
 
-    unordered_map< string, vector< std::pair< string, string > > >::iterator groupIter;
-    for ( groupIter = m_GroupParmMap.begin() ; groupIter != m_GroupParmMap.end() ; ++groupIter )
+    ParmGroups::iterator groupIter;
+    for ( groupIter = groups.begin() ; groupIter != groups.end() ; ++groupIter )
     {
-        string name = groupIter->first;
-        gnode = XmlUtil::GetNode( child_node, name.c_str(), 0 );
+        xmlNodePtr gnode = XmlUtil::FindNode( group_nodes, groupIter->first );
 
         if ( gnode )
         {
+            unordered_map< string, xmlNodePtr > parm_nodes = XmlUtil::GetNodeMap( gnode );
+
             vector< std::pair< string, string > >::iterator parmIter;
             for ( parmIter = groupIter->second.begin(); parmIter != groupIter->second.end(); ++parmIter )
             {
@@ -263,29 +373,12 @@ xmlNodePtr ParmContainer::DecodeXml( xmlNodePtr & node )
                 Parm* p = ParmMgr.FindParm( parmID );
                 if ( p )
                 {
-                    p->DecodeXml( gnode );
+                    p->DecodeXmlNodeMap( parm_nodes );
                 }
             }
         }
     }
     m_AttrCollection.DecodeXml( child_node );
-
-    // Built again, because the map built above is now stale.  Decoding a Parm remaps its ID,
-    // so every entry put in before the loop names a Parm ID that no longer exists.  A container
-    // that is walked as part of the linkable set has its map rebuilt by
-    // LinkMgr::BuildLinkableParmData and never notices; every other container -- a subsurface,
-    // a cross section, a texture, a mesh source, a bogie, a routing point, an FEA part -- keeps
-    // the stale map for the life of the model, and FindParm( id, name, group ) answers nothing
-    // on it.  That is why those Parms can be read from a model just built and not from the same
-    // model reopened.  The call above the loop is not redundant: that one builds the map the
-    // loop walks to find each group's node, so it has to come first and this has to come after.
-    LoadGroupParmVec( m_ParmVec, false );
-
-    // Paired with the rebuild, the same way the call above the loop is.  LoadGroupParmVec sets
-    // the dirty flag, but BuildLinkableParmData gates on the change COUNT and only lowers the
-    // flag once it has done some work -- so a flag raised without a count to go with it is
-    // never lowered, and every FindParm after this calls in only to be turned away.
-    ParmMgr.IncNumParmChanges();
 
     return child_node;
 
@@ -294,125 +387,13 @@ xmlNodePtr ParmContainer::DecodeXml( xmlNodePtr & node )
 //==== Name Compare ====//
 bool ParmNameCompare( const std::pair< string, string >& a, const std::pair< string, string >& b )
 {
-    return a.second < b.second;
-}
-
-//==== Load Parm Vec, Find Groups And Sort ====//
-void ParmContainer::LoadGroupParmVec( vector< string > & parm_vec, bool displaynames )
-{
-    m_GroupNames.clear();
-    m_GroupParmMap.clear();
-
-    //==== Map Parms To Group Names ====//
-    for ( int i = 0 ; i < ( int )parm_vec.size() ; i++ )
-    {
-        const string& pid = parm_vec[i];
-        Parm* p = ParmMgr.FindParm( pid );
-        if ( p )
-        {
-            string group_name;
-            if( displaynames )
-            {
-                group_name = p->GetDisplayGroupName();
-            }
-            else
-            {
-                group_name = p->GetGroupName();
-            }
-
-            m_GroupParmMap[group_name].push_back( std::pair< string, string > ( pid, p->GetName() ) );
-        }
-    }
-
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter;
-    for ( iter = m_GroupParmMap.begin() ; iter != m_GroupParmMap.end() ; ++iter )
-    {
-        m_GroupNames.push_back( iter->first );
-        sort( iter->second.begin(), iter->second.end(), ParmNameCompare );
-    }
-
-    // Rebuild Parm Links. Could also call LinkMgr.BuildLinkableParmData(), but this allows the links 
-    // to just be rebuild once after this function is iteratively called when saving or loading a model.
-    ParmMgr.SetDirtyFlag( true );
-}
-
-void ParmContainer::LoadGroupParmVec( vector< string > & parm_vec )
-{
-    LoadGroupParmVec( parm_vec, true );
-}
-
-void ParmContainer::UpdateGroupParmMap()
-{
-    LoadGroupParmVec( m_ParmVec, false );
-}
-
-//==== Find Parm ID Given GroupName and Parm Index ====//
-string ParmContainer::FindParm( const string& group_name, int parm_ind )
-{
-    string id;
-
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter = m_GroupParmMap.find( group_name );
-    if ( iter == m_GroupParmMap.end() )
-    {
-        return id;
-    }
-
-    int num_parms = ( int )iter->second.size();
-    if ( num_parms == 0 )
-    {
-        return id;
-    }
-
-    if ( parm_ind >= 0 && parm_ind < num_parms )
-    {
-        return iter->second[parm_ind].first;
-    }
-
-    return iter->second[0].first;
-}
-
-//==== Find Parm ID Given GroupName and Parm Index ====//
-string ParmContainer::FindParm( int group_ind, int parm_ind  )
-{
-    string id;
-
-    if ( ( int )m_GroupNames.size() == 0 )
-    {
-        return id;
-    }
-
-    if ( group_ind >= 0 && group_ind < ( int )m_GroupNames.size() )
-    {
-        return FindParm( m_GroupNames[group_ind], parm_ind );
-    }
-
-    return FindParm( m_GroupNames[0], parm_ind );
+    return StringUtil::natural_compare( a.second, b.second ) < 0;
 }
 
 //==== Find Parm ID Given GroupName and Parm Name ====//
 string ParmContainer::FindParm( const string& parm_name, const string& group_name  )
 {
-    if ( ParmMgr.GetDirtyFlag() )
-    {
-        LinkMgr.BuildLinkableParmData();
-    }
-
     string id;
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter;
-    iter = m_GroupParmMap.find( group_name );
-
-    if ( iter != m_GroupParmMap.end() )
-    {
-        //==== Look For Parm Name ====//
-        vector< std::pair< string, string > > pid_vec = iter->second;
-        for ( int i = 0 ; i < (int)pid_vec.size() ; i++ )
-        {
-            if ( pid_vec[i].second == parm_name )
-            {
-                return pid_vec[i].first;
-            }
-        }
-    }
 
     //==== Look Thru All Parms And Return First Name Match ====//
     for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
@@ -448,104 +429,9 @@ string ParmContainer::FindParm( const string& parm_name  )
     return string();
 }
 
-//==== Get Vector of Group Names ====//
-void ParmContainer::GetGroupNames( vector< string > & group_names )
+void ParmContainer::AddTopContainerIDs( vector< string > & container_ids )
 {
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter;
-    for ( iter = m_GroupParmMap.begin() ; iter != m_GroupParmMap.end() ; ++iter )
-    {
-        string name = iter->first;
-        group_names.push_back( name );
-    }
-}
-
-//==== Get Vector of Group Names And Index For Given Parm ID  ====//
-int ParmContainer::GetGroupNames( const string &parm_id, vector< string > & group_names )
-{
-    int index = 0;
-
-    string group_name;
-    Parm* p = ParmMgr.FindParm( parm_id );
-    if ( p )
-    {
-        group_name = p->GetDisplayGroupName();
-    }
-
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter;
-    for ( iter = m_GroupParmMap.begin() ; iter != m_GroupParmMap.end() ; ++iter )
-    {
-        string name = iter->first;
-        if ( name == group_name )
-        {
-            index = group_names.size();
-        }
-        group_names.push_back( name );
-    }
-    return index;
-}
-
-//==== Get Vector Parm IDs And Index For Given Parm ID  ====//
-int ParmContainer::GetParmIDs( const string &parm_id, vector< string > & parm_ids )
-{
-    int index = 0;
-
-    string group_name;
-    Parm* p = ParmMgr.FindParm( parm_id );
-    if ( p )
-    {
-        group_name = p->GetDisplayGroupName();
-    }
-
-    unordered_map< string, vector< std::pair< string, string > > >::iterator iter = m_GroupParmMap.find( group_name );
-
-    if ( iter == m_GroupParmMap.end() )
-    {
-        return index;
-    }
-
-    for ( int i = 0 ; i < ( int )iter->second.size() ; i++ )
-    {
-        if ( parm_id == iter->second[i].first )
-        {
-            index = parm_ids.size();
-        }
-
-        parm_ids.push_back( iter->second[i].first );
-    }
-
-    return index;
-
-}
-
-void ParmContainer::AddLinkableContainers( vector< string > & linkable_container_vec )
-{
-    //==== Find Linkable Parms For This Container ====//
-    vector< string > linkable_parm_vec;
-    AddLinkableParms( linkable_parm_vec );
-
-    //==== Sort Parms By Name And Find Groups ====//
-    LoadGroupParmVec( linkable_parm_vec );
-
-    //==== Add This Container To Vector Of Linkable Containers ====//
-    linkable_container_vec.push_back( m_ID );
-}
-
-//==== Look Though All Parms and Load Linkable Ones ===//
-void ParmContainer::AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id )
-{
-    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
-    {
-        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-
-        if ( p )
-        {
-            if ( link_container_id.size() )
-            {
-                p->SetLinkContainerID( link_container_id );
-            }
-            linkable_parm_vec.push_back( p->GetID() );
-        }
-    }
+    container_ids.push_back( m_ID );
 }
 
 // This copies Parm values from one ParmContainer to another.  It does not recurse into 'child' containers.  It does

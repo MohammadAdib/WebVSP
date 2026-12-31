@@ -49,7 +49,7 @@ public:
     string SliceAndAnalyze( int set, int numSlices, int numRots, double Mach,
                             const vector <string> & Flow_vec, bool Symm, bool useMode, const string &modeID );
 
-    void SetupTheta( int ntheta );
+    void SetupTheta( int ntheta, bool symm );
     void Setup( int nslice, int ncomp );
 
     static string WaveDragSlice( int set, int numSlices, int numRots, double Mach,
@@ -67,6 +67,7 @@ public:
 
     void PushSliceResults( Results* res );
     void PushDragResults( Results* res );
+    void PushPartResults( Results* res );
 
     void EvalELCurve( const vector < double > &Spts, const vector < double > &x, vector < double > &S, double &xMaxDrag, int itheta );
     void EvalELCurve( const vector < double > &conpnts, const vector < double > &Spts, const vector < double > &x, vector < double > &S, double &xMaxDrag );
@@ -97,9 +98,11 @@ public:
     IntParm m_IdealBodyType;
     IntParm m_AreaPlotType;
     BoolParm m_PointFlag;
+    IntParm m_Legend;
 
     // Tool
     string m_lastmeshgeomID;
+    bool m_Symm;            // The run's rotation angles span half the circle
 
     // Viewing Plane
     DrawObj m_ShadeMeshViewPlane;

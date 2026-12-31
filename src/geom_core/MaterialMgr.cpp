@@ -200,6 +200,7 @@ void Material::GetShininess( double &shiny ) const
 MaterialMgrSingleton::MaterialMgrSingleton()
 {
     m_Name = "MaterialManager";
+    SetReadsIntoSelf( true );
 
     m_Alpha.Init( "Alpha", "Material", this, 1.0, 0.0, 1.0 );
     m_Shininess.Init( "Shininess", "Material", this, 0.0, 0.0, 128 );
@@ -647,10 +648,11 @@ xmlNodePtr MaterialMgrSingleton::DecodeXml( xmlNodePtr & node )
     xmlNodePtr materials_node = XmlUtil::GetNode( node, "Materials", 0 );
     if ( materials_node )
     {
-        int num = XmlUtil::GetNumNames( materials_node, "Material" );
+        vector< xmlNodePtr > mat_nodes = XmlUtil::GetNodes( materials_node, "Material" );
+        int num = ( int )mat_nodes.size();
         for ( int i = 0 ; i < num ; i++ )
         {
-            xmlNodePtr mat_node = XmlUtil::GetNode( materials_node, "Material", i );
+            xmlNodePtr mat_node = mat_nodes[i];
             if ( mat_node )
             {
 

@@ -146,11 +146,17 @@ protected:
     GroupLayout m_BiconvexGroup;
     SliderAdjRangeInput m_BiconvexChordSlider;
     SliderAdjRangeInput m_BiconvexThickChordSlider;
+    SliderAdjRangeInput m_BiconvexThickFracUpSlider;
+    SliderAdjRangeInput m_BiconvexThickLocSlider;
+    SliderAdjRangeInput m_BiconvexThickLocLowSlider;
+    ToggleButton m_BiconvexCircleArcToggle;
+    LERadiusGUI m_BiconvexLERadius;
 
     GroupLayout m_WedgeGroup;
     SliderAdjRangeInput m_WedgeChordSlider;
     SliderAdjRangeInput m_WedgeThickChordSlider;
     SliderAdjRangeInput m_WedgeZCamberSlider;
+    LERadiusGUI m_WedgeLERadius;
     ToggleButton m_WedgeSymmThickButton;
     SliderAdjRangeInput m_WedgeThickLocSlider;
     SliderAdjRangeInput m_WedgeThickLocLowSlider;
@@ -261,9 +267,6 @@ protected:
     SliderAdjRangeInput m_OneSixSeriesChordSlider;
     SliderAdjRangeInput m_OneSixSeriesThickChordSlider;
     SliderAdjRangeInput m_OneSixSeriesCLiSlider;
-    SliderAdjRangeInput m_OneSixSeriesCamberLocSlider;
-    SliderAdjRangeInput m_OneSixSeriesThicknessLocSlider;
-    SliderAdjRangeInput m_OneSixSeriesLERadIndexSlider;
     CheckButton m_OneSixSeriesSharpTEButton;
     TriggerButton m_OneSixSeriesFitCSTButton;
     Counter m_OneSixSeriesDegreeCounter;

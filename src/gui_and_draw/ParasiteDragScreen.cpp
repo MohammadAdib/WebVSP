@@ -14,6 +14,7 @@
 #endif
 
 #include "ParasiteDragScreen.h"
+#include "MathLabel.h"
 #include "ParasiteDragMgr.h"
 #include "StlHelper.h"
 #include "ModeMgr.h"
@@ -113,8 +114,6 @@ ParasiteDragScreen::ParasiteDragScreen( ScreenMgr* mgr ) : TabScreen( mgr,
     // Set up Table Layout in Persistent Space to the Right
     m_PersistenceLayout.AddSubGroupLayout( m_TableLayout, DRAG_TABLE_WIDTH - m_TableCompNamesLayout.GetW(), layoutHeight );
 
-    // Set the Main Table as the Resizable Portion
-    m_FLTK_Window->resizable( m_TableLayout.GetGroup() );
     m_FLTK_Window->size_range( m_FLTK_Window->w(), m_FLTK_Window->h() );
     m_TableLayout.SetSameLineFlag( false );
 
@@ -173,7 +172,7 @@ ParasiteDragScreen::ParasiteDragScreen( ScreenMgr* mgr ) : TabScreen( mgr,
     m_ConstantViewLayout.AddButton( m_fTotalLabel, "" );
     m_fTotalLabel.GetFlButton()->box( FL_THIN_UP_BOX );
     m_fTotalLabel.GetFlButton()->labelcolor( FL_BLACK );
-    m_ConstantViewLayout.AddLabel( "C_D", TYPICAL_INPUT_WIDTH - 10 );
+    m_ConstantViewLayout.AddLabel( "$C_D$", TYPICAL_INPUT_WIDTH - 10 );
     m_ConstantViewLayout.AddLabel( "% Total", TYPICAL_INPUT_WIDTH - 10 );
     m_ConstantViewLayout.SetSameLineFlag( true );
     m_ConstantViewLayout.SetFitWidthFlag( false );
@@ -465,6 +464,7 @@ ParasiteDragScreen::ParasiteDragScreen( ScreenMgr* mgr ) : TabScreen( mgr,
 
     m_ExcresBrowser = m_ExcrescenceListLayout.AddColResizeBrowser( col_widths, 3, excrescence_browser_height );
     m_ExcresBrowser->Init( this, m_ExcrescenceListLayout.GetGroup() );
+    m_ExcresBrowser->type( FL_MULTI_BROWSER );
 
     m_ExcrescenceListLayout.AddYGap();
 
@@ -640,6 +640,28 @@ ParasiteDragScreen::ParasiteDragScreen( ScreenMgr* mgr ) : TabScreen( mgr,
     m_DocumentationLayout.AddYGap();
 
     m_DocumentationLayout.AddButton( m_EqnDocumentation, "Link to Complete Wiki Parasite Drag Documentation" );
+
+    // A taller window shows more rows of the table, each its own height, and lengthens the excrescence list and the
+    // documentation.  The options, the table's column labels and its totals keep their size.
+    SetGrowWidget( outputs_group, m_MenuTabs );
+    outputs_group->resizable( nullptr );
+    SetGrowWidget( m_ExcresBrowser, m_ExcrescenceListLayout.GetGroup() );
+    AddGrowBox( excrescence_group, excrescence_group->x(), m_ExcresBrowser->y(), excrescence_group->w(),
+                m_ExcresBrowser->h() );
+    SetGrowWidget( excrescence_group, m_MenuTabs );
+    SetGrowWidget( m_TextDisplay, m_MenuTabs );
+
+    SetGrowWidget( m_MainTableCompNamesScrollGroup, m_TableCompNamesLayout.GetGroup() );
+    SetGrowWidget( m_MainTableScrollGroup, m_TableLayout.GetGroup() );
+    SetGrowWidget( m_ConstantTableScrollGroup, m_ConstantViewLayout.GetGroup() );
+
+    // The column labels keep their height; those of the main table widen with it
+    m_ComponentLabelLayout.GetGroup()->resizable( nullptr );
+    m_ConstantTableLabelsLayout.GetGroup()->resizable( nullptr );
+    KeepHeights( m_MainTableLabelsLayout.GetGroup() );
+
+    AddGrowBox( m_FLTK_Window, m_MainTableScrollGroup->x(), m_MainTableScrollGroup->y(), m_MainTableScrollGroup->w(),
+                m_MainTableScrollGroup->h() );
 }
 
 ParasiteDragScreen::~ParasiteDragScreen()
@@ -732,63 +754,63 @@ void ParasiteDragScreen::UpdateTableLabels()
     switch ( ParasiteDragMgr.m_LengthUnit() )
     {
     case vsp::LEN_MM:
-        temp = "S_wet (mm" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (mm)" );
+        temp = "$S_\\mathrm{wet}$ (mm" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (mm)" );
         temp = "f (mm" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_CM:
-        temp = "S_wet (cm" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (cm)" );
+        temp = "$S_\\mathrm{wet}$ (cm" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (cm)" );
         temp = "f (cm" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_M:
-        temp = "S_wet (m" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (m)" );
+        temp = "$S_\\mathrm{wet}$ (m" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (m)" );
         temp = "f (m" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_IN:
-        temp = "S_wet (in" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (in)" );
+        temp = "$S_\\mathrm{wet}$ (in" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (in)" );
         temp = "f (in" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_FT:
-        temp = "S_wet (ft" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (ft)" );
+        temp = "$S_\\mathrm{wet}$ (ft" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (ft)" );
         temp = "f (ft" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_YD:
-        temp = "S_wet (yd" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (yd)" );
+        temp = "$S_\\mathrm{wet}$ (yd" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (yd)" );
         temp = "f (yd" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
         break;
 
     case vsp::LEN_UNITLESS:
-        temp = "S_wet (LU" + squared + ")";
-        m_SwetUnitLabel.GetFlButton()->copy_label( temp.c_str() );
-        m_LrefUnitLabel.GetFlButton()->copy_label( "L_ref (LU)" );
+        temp = "$S_\\mathrm{wet}$ (LU" + squared + ")";
+        SetMathLabel( m_SwetUnitLabel.GetFlButton(), temp.c_str() );
+        SetMathLabel( m_LrefUnitLabel.GetFlButton(), "$L_\\mathrm{ref}$ (LU)" );
         temp = "f (LU" + squared + ")";
         m_fLabel.GetFlButton()->copy_label( temp.c_str() );
         m_fTotalLabel.GetFlButton()->copy_label( temp.c_str() );
@@ -1020,6 +1042,31 @@ void ParasiteDragScreen::UpdateExcresTab()
     }
     m_excresTypeChoice.SetVal( ParasiteDragMgr.m_ExcresType() );
 
+    //==== Sync selection with current excres, which may be changed outside this browser ====//
+    int index = ParasiteDragMgr.GetCurrExcresIndex();
+    if ( index >= 0 && index < ( int )excresVec.size() )
+    {
+        if ( m_ExcresSelVec.size() != 1 || m_ExcresSelVec[0] != index )
+        {
+            m_ExcresSelVec.clear();
+            m_ExcresSelVec.push_back( index );
+        }
+    }
+    else if ( m_ExcresSelVec.size() == 1 )
+    {
+        m_ExcresSelVec.clear();
+    }
+
+    //==== Repopulate browser with existing selection ====//
+    for ( int i = 0; i < ( int )m_ExcresSelVec.size(); i++ )
+    {
+        if ( m_ExcresSelVec[i] >= 0 && m_ExcresSelVec[i] < ( int )excresVec.size() )
+        {
+            // offset by +2 to convert to browser indexing past header row
+            m_ExcresBrowser->select( m_ExcresSelVec[i] + 2 );
+        }
+    }
+
     // Select Current Excres
     if ( ParasiteDragMgr.GetCurrExcresIndex() != -1 )
     {
@@ -1129,7 +1176,7 @@ void ParasiteDragScreen::Show()
 
 void ParasiteDragScreen::Hide()
 {
-    m_FLTK_Window->hide();
+    VspScreen::Hide();
     m_ScreenMgr->SetUpdateFlag( true );
 }
 
@@ -1306,8 +1353,25 @@ void ParasiteDragScreen::GuiDeviceCallBack( GuiDevice* device )
     }
     else if ( device == &m_excresDelete )
     {
-        // Delete Excrescence from Table
-        ParasiteDragMgr.DeleteExcrescence();
+        // Delete Excrescence(s) from Table
+        if ( !m_ExcresSelVec.empty() )
+        {
+            // delete in descending index order so remaining selected indices stay valid
+            for ( int i = ( int )m_ExcresSelVec.size() - 1; i >= 0; i-- )
+            {
+                ParasiteDragMgr.DeleteExcrescence( m_ExcresSelVec[i] );
+            }
+
+            // select the excres that shifts into the first deleted slot, or the new last excres
+            int index = min( m_ExcresSelVec[0], ( int )ParasiteDragMgr.GetExcresVec().size() - 1 );
+            ParasiteDragMgr.SetCurrExcresIndex( index );
+            m_ExcresSelVec.clear();
+            if ( index > -1 )
+            {
+                m_ExcresSelVec.push_back( index );
+                ParasiteDragMgr.UpdateCurrentExcresVal();
+            }
+        }
         UpdateExcrescenceSliderLimits();
     }
     else if ( device == &m_excresNameInput )
@@ -1500,7 +1564,7 @@ void ParasiteDragScreen::RebuildBuildUpTableLabels()
 
     //  Changing Units - therefore isButton
     m_MainTableLabelsLayout.SetButtonWidth( TYPICAL_INPUT_WIDTH + 20 );
-    m_MainTableLabelsLayout.AddButton( m_SwetUnitLabel, "S_wet (ft2)" );
+    m_MainTableLabelsLayout.AddButton( m_SwetUnitLabel, "$S_\\mathrm{wet}$ (ft2)" );
     m_SwetUnitLabel.GetFlButton()->labelcolor( FL_BLACK );
     m_SwetUnitLabel.GetFlButton()->copy_tooltip( "Wetted Area of Geometry" );
 
@@ -1523,7 +1587,7 @@ void ParasiteDragScreen::RebuildBuildUpTableLabels()
     m_FFLabel.GetFlButton()->copy_tooltip( "Manual or Calculated Form Factor" );
 
     m_MainTableLabelsLayout.SetButtonWidth( TYPICAL_INPUT_WIDTH + 5 );
-    m_MainTableLabelsLayout.AddButton( m_LrefUnitLabel, "L_ref (ft)" );
+    m_MainTableLabelsLayout.AddButton( m_LrefUnitLabel, "$L_\\mathrm{ref}$ (ft)" );
     m_LrefUnitLabel.GetFlButton()->box( FL_THIN_UP_BOX );
     m_LrefUnitLabel.GetFlButton()->labelcolor( FL_BLACK );
     m_LrefUnitLabel.GetFlButton()->copy_tooltip( "Reference Length of Geometry" );
@@ -1553,7 +1617,7 @@ void ParasiteDragScreen::RebuildBuildUpTableLabels()
     m_PercLamLabel.GetFlButton()->copy_tooltip( "Percentage of Flow that is Laminar \n Values should be input from 0 - 100" );
 
     m_MainTableLabelsLayout.SetButtonWidth( TYPICAL_INPUT_WIDTH );
-    m_MainTableLabelsLayout.AddButton( m_CfLabel, "C_f (1e-3)" );
+    m_MainTableLabelsLayout.AddButton( m_CfLabel, "$C_f$ (1e-3)" );
     m_CfLabel.GetFlButton()->box( FL_THIN_UP_BOX );
     m_CfLabel.GetFlButton()->labelcolor( FL_BLACK );
     m_CfLabel.GetFlButton()->copy_tooltip( "Friction Coefficient Calculated from Selected Equations" );
@@ -1570,7 +1634,7 @@ void ParasiteDragScreen::RebuildBuildUpTableLabels()
     m_fLabel.GetFlButton()->labelcolor( FL_BLACK );
     m_fLabel.GetFlButton()->copy_tooltip( "Flat Plate Friction Drag" );
 
-    m_ConstantTableLabelsLayout.AddButton( m_CdLabel, "C_D" );
+    m_ConstantTableLabelsLayout.AddButton( m_CdLabel, "$C_D$" );
     m_CdLabel.GetFlButton()->box( FL_THIN_UP_BOX );
     m_CdLabel.GetFlButton()->labelcolor( FL_BLACK );
     m_CdLabel.GetFlButton()->copy_tooltip( "Coefficient of Parasite Drag Per Component" );
@@ -2098,7 +2162,7 @@ string ParasiteDragScreen::GetComponentTableLabel( int subsurfFlag, const string
     {
         if ( rowVec[index].MasterRow )
         {
-            if ( veh->FindGeom( rowVec[index].GeomID )->GetBehaviorType() == CUSTOM_GEOM_TYPE )
+            if ( IsXSecSurfGeomType( veh->FindGeom( rowVec[index].GeomID )->GetBehaviorType() ) )
             {
                 snprintf( str, sizeof( str ),  "(+) %s", rowVec[index].Label.c_str() );
             }
@@ -2549,13 +2613,28 @@ void ParasiteDragScreen::UpdateReynoldsLabel()
 
 void ParasiteDragScreen::ExresBrowserCallback()
 {
-    int last = m_ExcresBrowser->value();
-    if ( last >= 2 )
+    m_ExcresBrowser->GetSelected( m_ExcresSelVec );
+    for ( int i = ( int )m_ExcresSelVec.size() - 1; i >= 0; i-- )
     {
-        if ( ParasiteDragMgr.GetCurrExcresIndex() != last - 2 )
+        if ( m_ExcresSelVec[i] > 0 )
         {
-            ParasiteDragMgr.SetCurrExcresIndex( last - 2 );
+            // offset by -1 to skip header row
+            m_ExcresSelVec[i]--;
         }
+        else
+        {
+            // erase index if <= 0 as this is at or below header row
+            m_ExcresSelVec.erase( m_ExcresSelVec.begin() + i );
+        }
+    }
+
+    if ( m_ExcresSelVec.size() == 1 )
+    {
+        ParasiteDragMgr.SetCurrExcresIndex( m_ExcresSelVec[0] );
+    }
+    else
+    {
+        ParasiteDragMgr.SetCurrExcresIndex( -1 );
     }
 }
 
@@ -2567,6 +2646,6 @@ void ParasiteDragScreen::SelectExcresBrowser( int index )
         m_ExcresBrowser->select( index );
 
         //==== Position Browser ====//
-        m_ExcresBrowser->topline( index );
+        m_ExcresBrowser->ScrollToLine( index );
     }
 }

@@ -41,8 +41,11 @@ AuxiliaryGeom::AuxiliaryGeom( Vehicle* vehicle_ptr ) : Geom( vehicle_ptr )
     m_Diameter.Init( "Diameter", "Design", this, 30.0, 0.0, 1.0e12 );
     m_Diameter.SetDescript( "Diameter of auxiliary geometry" );
 
+    m_AutoFlapRadius.Init( "AutoFlapRadius", "Design", this, true, false, true );
+    m_AutoFlapRadius.SetDescript( "Flag to take the flapping hinge location from the propeller" );
+
     m_FlapRadiusFract.Init( "FlapRadiusFract", "Design", this, 0.0, 0.0, 1.0 );
-    m_FlapRadiusFract.SetDescript( "Radius fraction for the flappling hinge location" );
+    m_FlapRadiusFract.SetDescript( "Radius fraction for the flapping hinge location" );
 
     m_RootLength.Init( "RootLength", "Design", this, 0.0, 0.0, 1.0e12 );
     m_RootLength.SetDescript( "Axial length of rotor at root of burst cone" );
@@ -162,7 +165,7 @@ AuxiliaryGeom::AuxiliaryGeom( Vehicle* vehicle_ptr ) : Geom( vehicle_ptr )
 //==== Destructor ====//
 AuxiliaryGeom::~AuxiliaryGeom()
 {
-
+    delete m_XSCurve;
 }
 
 void AuxiliaryGeom::ComputeCenter()
@@ -186,12 +189,6 @@ void AuxiliaryGeom::ApplyScale( double currentScale )
     m_BladeRootRadius *= currentScale;
     m_FragLength *= currentScale;
     m_CGRadius *= currentScale;
-
-    // Gear-spray contact geometry (dimensional widths and lengths).
-    m_SprayTireContactWidth *= currentScale;
-    m_SprayTireContactHalfLength *= currentScale;
-    m_SprayCenterWidth *= currentScale;
-
 }
 
 void AuxiliaryGeom::AddDefaultSources( double base_len )
@@ -277,6 +274,16 @@ void AuxiliaryGeom::UpdateSurf()
             else
             {
                 m_Diameter.Activate();
+            }
+
+            if ( m_AutoFlapRadius() )
+            {
+                m_FlapRadiusFract.Set( parent_prop->GetRotorFlapRadiusFract() );
+                m_FlapRadiusFract.Deactivate();
+            }
+            else
+            {
+                m_FlapRadiusFract.Activate();
             }
         }
 
@@ -799,8 +806,8 @@ void AuxiliaryGeom::UpdateSurf()
                         clear_fwd.SetMagicVParm( false );
                         clear_fwd.SetSurfCfdType( vsp::CFD_NEGATIVE );
 
-                        clear_fwd.CapUMin( POINT_END_CAP, 1.0, 0.0, 0.5, zero, false );
-                        clear_fwd.CapUMax( POINT_END_CAP, 1.0, 0.0, 0.5, zero, false );
+                        clear_fwd.CapUMin( POINT_END_CAP, 0.0, 0.0, 0.0, zero, false );
+                        clear_fwd.CapUMax( POINT_END_CAP, 0.0, 0.0, 0.0, zero, false );
 
 
                         double k = sqrt( 0.5 );
@@ -839,8 +846,8 @@ void AuxiliaryGeom::UpdateSurf()
                         clear_aft.FlipNormal();
                         clear_aft.SetSurfCfdType( vsp::CFD_NEGATIVE );
 
-                        clear_aft.CapUMin( POINT_END_CAP, 1.0, 0.0, 0.5, zero, false );
-                        clear_aft.CapUMax( POINT_END_CAP, 1.0, 0.0, 0.5, zero, false );
+                        clear_aft.CapUMin( POINT_END_CAP, 0.0, 0.0, 0.0, zero, false );
+                        clear_aft.CapUMax( POINT_END_CAP, 0.0, 0.0, 0.0, zero, false );
 
 
                         m_MainSurfVec.push_back( zone );
@@ -1453,11 +1460,17 @@ void AuxiliaryGeom::UpdateCopySurfParms()
     m_CapUMinOffset.Deactivate();
     m_CapUMinStrength.Deactivate();
     m_CapUMinSweepFlag.Deactivate();
+    m_CapUMinRelFlag.Deactivate();
+    m_CapUMinLengthDim.Deactivate();
+    m_CapUMinOffsetDim.Deactivate();
 
     m_CapUMaxLength.Deactivate();
     m_CapUMaxOffset.Deactivate();
     m_CapUMaxStrength.Deactivate();
     m_CapUMaxSweepFlag.Deactivate();
+    m_CapUMaxRelFlag.Deactivate();
+    m_CapUMaxLengthDim.Deactivate();
+    m_CapUMaxOffsetDim.Deactivate();
 }
 
 void AuxiliaryGeom::UpdateCopyTessParms()
@@ -1503,15 +1516,23 @@ bool AuxiliaryGeom::ReadCCEFile( FILE* file_id )
     else
     {
         pnt_vec.clear();
-        int stopFlag = 0;
-        while ( !stopFlag )
+        char buf[4096];
+        while ( fgets( buf, sizeof( buf ), file_id ) )
         {
-            double x, y, z;
-            if ( EOF == fscanf( file_id, "%lf %lf\n", &x, &y ) )
+            // Commas, spaces and tabs separate the values; a line without two numbers is skipped.
+            for ( int i = 0; buf[i] != '\0'; i++ )
             {
-                break;
+                if ( buf[i] == ',' )
+                {
+                    buf[i] = ' ';
+                }
             }
-            pnt_vec.push_back( vec3d( 0.0, x, y ) );
+
+            double x, y;
+            if ( sscanf( buf, "%lf %lf", &x, &y ) == 2 )
+            {
+                pnt_vec.push_back( vec3d( 0.0, x, y ) );
+            }
         }
     }
 
@@ -1646,20 +1667,7 @@ void AuxiliaryGeom::CopyXSecCurve()
         return;
     }
 
-    if ( veh->GetSavedXSecCurve() && veh->GetSavedXSecCurve()->GetType() != m_XSCurve->GetType() )
-    {
-        veh->DeleteSavedXSecCurve();
-    }
-
-    if ( !veh->GetSavedXSecCurve() )
-    {
-        veh->SetSavedXSecCurve( XSecSurf::CreateXSecCurve( m_XSCurve->GetType() ) );
-    }
-
-    if ( veh->GetSavedXSecCurve() )
-    {
-        veh->GetSavedXSecCurve()->CopyFrom( m_XSCurve );
-    }
+    veh->SaveXSecCurve( m_XSCurve );
 }
 
 void AuxiliaryGeom::PasteXSecCurve()
@@ -1671,17 +1679,7 @@ void AuxiliaryGeom::PasteXSecCurve()
         return;
     }
 
-    XSecCurve* source = nullptr;
-
-    if ( veh->GetSavedXSecCurve() )
-    {
-        source = veh->GetSavedXSecCurve();
-    }
-    else if ( veh->GetSavedXSec() ) // Fall back to XSecCurve in saved XSec
-    {
-        source = veh->GetSavedXSec()->GetXSecCurve();
-    }
-
+    XSecCurve* source = veh->GetXSecCurveToPaste();
     if ( source )
     {
         if ( source->GetType() != m_XSCurve->GetType() )
@@ -2163,17 +2161,6 @@ xmlNodePtr AuxiliaryGeom::DecodeXml( xmlNodePtr & node )
     return child_node;
 }
 
-//==== Look Though All Parms and Load Linkable Ones ===//
-void AuxiliaryGeom::AddLinkableParms( vector< string > & parm_vec, const string & link_container_id )
-{
-    Geom::AddLinkableParms( parm_vec );
-
-    if ( m_XSCurve  )
-    {
-        m_XSCurve->AddLinkableParms( parm_vec, m_ID );
-    }
-}
-
 void AuxiliaryGeom::SetContactPt1ID( const std::string& id )
 {
     m_ContactPt1_ID = id;
@@ -2224,11 +2211,11 @@ bool AuxiliaryGeom::GetPtNormalInGear( vec3d &pt, vec3d &normal ) const
         GearContactRole * gear = Geom::CastTo< GearContactRole >( parent_geom );
         if ( gear )
         {
-            gear->GetPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret = gear->GetPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                       m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                       m_ContactPt3_ID, m_ContactPt3_Isymm(), m_ContactPt3_SuspensionMode(), m_ContactPt3_TireMode(),
                                       pt, normal );
-            return true;
+            return ret;
         }
     }
     return false;
@@ -2243,10 +2230,10 @@ bool AuxiliaryGeom::GetPtPivotAxisInGear( vec3d &ptaxis, vec3d &axis )
         GearContactRole * gear = Geom::CastTo< GearContactRole >( parent_geom );
         if ( gear )
         {
-            gear->GetTwoPtPivot( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
+            bool ret = gear->GetTwoPtPivot( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
                                         m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(),
                                         ptaxis, axis );
-            return true;
+            return ret;
         }
     }
     return false;
@@ -2262,15 +2249,15 @@ bool AuxiliaryGeom::GetPtNormalMeanContactPtPivotAxisInGear( vec3d &pt, vec3d &n
         if ( gear )
         {
             vec3d scratch1, scratch2;
-            gear->GetTwoPtMeanContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret1 = gear->GetTwoPtMeanContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                       m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                                       0, pt, normal, scratch1, scratch2, usepivot, mintheta, maxtheta );
 
 
-            gear->GetTwoPtPivot( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
+            bool ret2 = gear->GetTwoPtPivot( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
                                         m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(),
                                         ptaxis, axis );
-            return true;
+            return ret1 && ret2;
         }
     }
     return false;
@@ -2285,9 +2272,9 @@ bool AuxiliaryGeom::GetSideContactPtRollAxisNormalInGear( vec3d &pt, vec3d &axis
         GearContactRole * gear = Geom::CastTo< GearContactRole >( parent_geom );
         if ( gear )
         {
-            gear->GetOnePtSideContactPtAxisNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret = gear->GetOnePtSideContactPtAxisNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                           m_BogieTheta() * M_PI / 180.0, m_WheelTheta() * M_PI / 180, 0, pt, axis, normal, ysign);
-            return true;
+            return ret;
         }
     }
     return false;
@@ -2303,15 +2290,15 @@ bool AuxiliaryGeom::GetPtNormalAftAxleAxisInGear( double thetabogie, vec3d &pt, 
         if ( gear )
         {
             vec3d scratch1, scratch2;
-            gear->GetTwoPtAftContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret1 = gear->GetTwoPtAftContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                      m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                                      thetabogie, 0, pt, normal, scratch1, scratch2 );
 
 
-            gear->GetTwoPtAftAxleAxis( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
+            bool ret2 = gear->GetTwoPtAftAxleAxis( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
                                               m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(),
                                               thetabogie, ptaxis, axis );
-            return true;
+            return ret1 && ret2;
         }
     }
     return false;
@@ -2327,15 +2314,15 @@ bool AuxiliaryGeom::GetPtNormalFwdAxleAxisInGear( double thetabogie, vec3d &pt, 
         if ( gear )
         {
             vec3d scratch1, scratch2;
-            gear->GetTwoPtFwdContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret1 = gear->GetTwoPtFwdContactPtNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                      m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                                      thetabogie, 0, pt, normal, scratch1, scratch2 );
 
 
-            gear->GetTwoPtFwdAxleAxis( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
+            bool ret2 = gear->GetTwoPtFwdAxleAxis( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(),
                                               m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(),
                                               thetabogie, ptaxis, axis );
-            return true;
+            return ret1 && ret2;
         }
     }
     return false;
@@ -2350,10 +2337,10 @@ bool AuxiliaryGeom::GetTwoPtSideContactPtsNormalInGear( vec3d &p1, vec3d &p2, ve
         GearContactRole * gear = Geom::CastTo< GearContactRole >( parent_geom );
         if ( gear )
         {
-            gear->GetTwoPtSideContactPtsNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret = gear->GetTwoPtSideContactPtsNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                      m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                                      p1, p2, normal );
-            return true;
+            return ret;
         }
     }
     return false;
@@ -2369,11 +2356,11 @@ bool AuxiliaryGeom::GetContactPointVecNormalInGear( vector < vec3d > &ptvec, vec
         GearContactRole * gear = Geom::CastTo< GearContactRole >( parent_geom );
         if ( gear )
         {
-            gear->GetContactPointVecNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool ret = gear->GetContactPointVecNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                                    m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                                    m_ContactPt3_ID, m_ContactPt3_Isymm(), m_ContactPt3_SuspensionMode(), m_ContactPt3_TireMode(),
                                                    ptvec, normal );
-            return true;
+            return ret;
         }
     }
     return false;
@@ -2390,14 +2377,19 @@ bool AuxiliaryGeom::CalculateTurnInGear( vec3d &cor, vec3d &normal, vector<doubl
         if ( gear )
         {
             vector < vec3d > ptvec;
-            gear->GetContactPointVecNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
+            bool havepts = gear->GetContactPointVecNormal( m_ContactPt1_ID, m_ContactPt1_Isymm(), m_ContactPt1_SuspensionMode(), m_ContactPt1_TireMode(),
                                             m_ContactPt2_ID, m_ContactPt2_Isymm(), m_ContactPt2_SuspensionMode(), m_ContactPt2_TireMode(),
                                             m_ContactPt3_ID, m_ContactPt3_Isymm(), m_ContactPt3_SuspensionMode(), m_ContactPt3_TireMode(),
                                             ptvec, normal );
 
-            int isteer;
-            double steerangle;
-            gear->GetSteerAngle( m_ContactPt1_ID, m_ContactPt2_ID, m_ContactPt3_ID, isteer, steerangle );
+            int isteer = -1;
+            double steerangle = 0.0;
+            bool havesteer = gear->GetSteerAngle( m_ContactPt1_ID, m_ContactPt2_ID, m_ContactPt3_ID, isteer, steerangle );
+
+            if ( !havepts || !havesteer )
+            {
+                return false;
+            }
 
             // Identify normal wheels as non-steering wheels.
             vector < int > inormal = {0, 1, 2};
@@ -2465,8 +2457,13 @@ bool AuxiliaryGeom::CalculateTurnInGear( vec3d &cor, vec3d &normal, vector<doubl
                     vec3d p1 = ptvec[i];
                     vec3d p2 = p1 + axle;
 
-                    double s, t;
-                    line_line_intersect( psteer1, psteer2, p1, p2, &s, &t );
+                    // A steering axle parallel to the fixed axle turns about no point.
+                    double s = 0.0;
+                    double t = 0.0;
+                    if ( !line_line_intersect( psteer1, psteer2, p1, p2, &s, &t ) )
+                    {
+                        return false;
+                    }
                     vec3d pint = psteer1 + s * steerpar;
 
                     cor = cor + pint;

@@ -29,6 +29,7 @@
 #include <string>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <list>
 
 using std::vector;
@@ -54,6 +55,7 @@ class TBndBox;
 class NBndBox;
 class TMesh;
 class PGMesh;
+struct TMeshFaceZone;
 
 // Below this a triangle encloses nothing worth keeping.  Its area over the square of its
 // longest edge, so the test does not depend on the model's size.  See TMesh::AddTri.
@@ -222,6 +224,7 @@ public:
 //  TNode* mapNode;
 
     int m_IsectFlag;
+    bool m_ScaleMark; // Already scaled, within one ApplyScale.
 
     enum { HAS_UNKNOWN = 0, HAS_XYZ = 1, HAS_UW = 2 };
 
@@ -399,10 +402,12 @@ public:
     vector<int> m_Tags;
     double m_Density;
     bool m_InvalidFlag;
+    bool m_ContactFlag; // Touches another tri where the intersection left no edge.
     int m_iQuad;
     int m_ID;
     int m_jref;
     int m_kref;
+    int m_FanID; // Collapsed-quad fan this tri belongs to; -1 if its quad did not collapse.
 
     TEdge* m_E0;
     TEdge* m_E1;
@@ -520,6 +525,15 @@ public:
     void IgnoreNone();
 
     void DeterIntExt( const vector< TMesh* >& meshVec, const vec3d &dir = vec3d( 1.0, 0.000001, 0.000001 ) );
+    void DeterIntExtPiece( TTri* piece, int parent, const vector< TMesh* >& meshVec, const vec3d &dir, int own,
+                           const vector< TMeshFaceZone > & zones, const vector < int > & cand,
+                           const vector < bool > & known, const vector < bool > & coinc_parent, vector < TTri* > & decided );
+    void BuildRegions( vector < TTri* > & leaves, vector < int > & leaf_parent, vector < vector < int > > & regions );
+
+    // Record, while intersecting, which meshes touch each tri, for the next DeterIntExt.
+    void RecordTouches();
+    void AddTouch( TTri* tri, TMesh* tm );
+    void ClearTouches();
     void DeterIntExt( TMesh* mesh, const vec3d &dir = vec3d( 1.0, 0.000001, 0.000001 ) );
 
     void LoadBndBox();
@@ -655,6 +669,12 @@ public:
     bool m_DeleteMeFlag;
     vector< TTri* > m_NonClosedTriVec;
 
+    // Which meshes touch each tri, and which meshes this one was intersected with while recording, so
+    // the touches with them are complete.  Kept from Intersect to DeterIntExt.
+    bool m_RecordTouches;
+    std::unordered_map < TTri*, vector < TMesh* > > m_TouchMap;
+    std::unordered_set < TMesh* > m_TouchKnown;
+
     vector< vec3d > m_VertVec;
 
     // Surface type of parent surface.
@@ -777,7 +797,11 @@ void BuildFaceZones( const vector< TMesh* >& meshVec, vector< TMeshFaceZone > & 
 
 void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &dir );
 void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &dir, int own, const vector< TMeshFaceZone > & zones );
+void DeterIntExtTri( TTri* tri, const vector< TMesh* >& meshVec, const vec3d &dir, int own, const vector< TMeshFaceZone > & zones,
+                     const vector < int > & cand );
 bool DeterIntExtTri( TTri* tri, TMesh* mesh, const vec3d &dir = vec3d( 1.0, 0.000001, 0.000001 )  );
+bool OnCoincidentFace( TTri* tri, const vector< TMesh* >& meshVec, int own, const vector< TMeshFaceZone > & zones,
+                       const vector < int > & cand );
 
 void WriteStl( const string &file_name, const vector< TMesh* >& meshVec );
 void WriteInsideMStl( const string &file_name, const vector< TMesh* >& meshVec, int minside );

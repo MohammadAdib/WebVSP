@@ -31,7 +31,6 @@ public:
 
     virtual void Update( Geom *geom, int indx );
 
-    enum { GT, LT, NO };
     int m_TestType;
 
     virtual ~SSLineSeg();
@@ -105,13 +104,12 @@ public:
         return m_CompID;
     }
 
-    // Which Geom this subsurface belongs to.  The mesher matches a subsurface to a surface by
-    // comparing this against the Geom's own ID, so a subsurface handed from one Geom to another
-    // has to be told, and the parent container has to follow for the Parm tree to agree.
+    // Which Geom's surface this subsurface lies on.  The mesher matches a subsurface to a surface
+    // by comparing this against the Geom's own ID, so a subsurface handed from one Geom to another
+    // has to be told.  Its parent container is its owner: the Geom, or the structure built on it.
     virtual void SetCompID( const string & id )
     {
         m_CompID = id;
-        SetParentContainer( id );
     }
     virtual std::vector< std::vector< SSLineSeg > >& GetSplitSegs()
     {
@@ -129,6 +127,10 @@ public:
     {
         return m_PolyPntsVec;
     }
+    // Number each group of this subsurface's own Parms by how many of its Geom's subsurfaces, up to this one, have
+    // Parms in that group, as counted in group_count.
+    virtual void SetGroupDisplaySuffixes( unordered_map< string, int > & group_count );
+
     virtual void LoadDrawObjs( std::vector< DrawObj* >& draw_obj_vec );
     virtual void LoadPartialColoredDrawObjs( const string & ss_id, int surf_num, std::vector < DrawObj * > & draw_obj_vec, const vec3d &color );
     virtual void SetUpdateDraw( bool flag )
@@ -161,7 +163,6 @@ public:
     // defined in (non-dimensional) parametric u/w space and need nothing; the base is a no-op.
     virtual void Scale( double currentScale ) {}
 
-    virtual void SetDisplaySuffix( int num );
     // Save, Load
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
@@ -275,7 +276,8 @@ public:
 class SSXSecCurve : public SubSurface
 {
 public:
-    SSXSecCurve( const string& compID, int type = vsp::SS_XSEC_CURVE );
+    // The curve starts as a curve_type, an XSEC_CRV_TYPE
+    SSXSecCurve( const string& compID, int type = vsp::SS_XSEC_CURVE, int curve_type = vsp::XS_CIRCLE );
     virtual ~SSXSecCurve();
 
     virtual void Update();
@@ -288,11 +290,13 @@ public:
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
 
-    virtual void AddLinkableParms( vector< string > & parm_vec, const string & link_container_id = string() );
-
     virtual EditCurveXSec* ConvertToEdit();
 
     XSecCurve* GetXSecCurve()       { return m_XSCurve; }
+
+    // Numbered as a subsurface is, and its curve with it.
+    virtual void SetGroupDisplaySuffix( int num );
+    virtual void SetGroupDisplaySuffixes( unordered_map< string, int > & group_count );
 
     virtual void Scale( double currentScale );
 
@@ -303,6 +307,10 @@ public:
 
 protected:
     virtual void ChangeID( const string &id );
+
+    // The curve's groups carry the prefix SS_, so they are told apart from those of the Geom's cross sections,
+    // and the number of this subsurface's SS_XsecCurve group.
+    void NumberCurve();
 
     XSecCurve *m_XSCurve;
 
@@ -347,8 +355,6 @@ public:
 
     // A control surface needs a wing-like surface: a Wing, a Prop, or a Clone of one.
     static bool IsValidParent( Geom* geom );
-
-    enum SS_CONTROL_SUBTYPE { UPPER_SURF, LOWER_SURF, BOTH_SURF };
 
     IntParm m_Tess; // Number of line segments to break shape into
 
@@ -400,11 +406,6 @@ class SSLineArray : public SubSurface
 
     SSLineArray( const string& compID, int type = vsp::SS_LINE_ARRAY );
     virtual ~SSLineArray();
-
-    enum
-    {
-        CONST_U, CONST_W
-    };
 
     virtual void Update();
 

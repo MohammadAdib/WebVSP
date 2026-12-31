@@ -59,14 +59,16 @@ public:
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
 
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
     void SetDrawFlag( bool flag );
 
+    // Number each part's and subsurface's group by where it is in the structure.  Kept as they are added,
+    // removed and reordered, as Parms are found by the numbered group.
     void ReSuffixGroupNames();
 
     void AddFeaPart( FeaPart* fea_part )
     {
         m_FeaPartVec.push_back( fea_part );
+        ReSuffixGroupNames();
     }
     FeaPart* AddFeaPart( int type );
     bool ValidFeaPartInd( int ind );
@@ -127,7 +129,9 @@ public:
     }
     void AddFeaSubSurf( SubSurface* sub_surf )
     {
+        sub_surf->SetParentContainer( GetID() );
         m_FeaSubSurfVec.push_back( sub_surf );
+        ReSuffixGroupNames();
     }
 
     string GetParentGeomID()
@@ -173,6 +177,7 @@ public:
     void AddFeaBC( FeaBC* fea_bc )
     {
         m_FeaBCVec.push_back( fea_bc );
+        ReSuffixGroupNames();
     }
 
     FeaBC* AddFeaBC( int type = -1 );
@@ -242,8 +247,6 @@ public:
 
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
-
-    virtual void SetDisplaySuffix( int num );
 
     virtual void UpdateSymmParts();
 
@@ -412,7 +415,6 @@ public:
 
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
-    virtual void ChangeID( const string &id );
 
     virtual void UpdateSurface();
     virtual void UpdateParms();
@@ -428,6 +430,9 @@ public:
 
     virtual PolySparPoint * GetPt( int index );
     virtual vector < PolySparPoint* > GetAllPt()      { return m_SparPointVec; };
+
+    // Number the points' groups, with those of the structure's other spars.
+    void ReSuffixPoints();
     virtual vector < string > GetAllPtIDVec();
 
     virtual bool ValidPtIndex( int index );
@@ -832,8 +837,13 @@ public:
 
     void AddLayer( FeaLayer *lay )
     {
+        lay->SetParentContainer( GetID() );
         m_LayerVec.push_back( lay );
+        ReSuffixLayers();
     }
+
+    // Number each layer's group by its place, as they are added, removed and moved.
+    void ReSuffixLayers();
     FeaLayer* AddLayer();
     FeaLayer* GetCurrLayer();
     bool DeleteLayer( const string &id );
@@ -973,8 +983,10 @@ public:
                                 const string &endid, const string &endstructid, int endindx );
     virtual void DelConnection( int index );
 
+    // Number each connection's group by its place, as they are added and removed.
+    void ReSuffixConnections();
+
     virtual void ResetExportFileNames();
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
 
 
     AssemblySettings m_AssemblySettings;

@@ -35,6 +35,7 @@ public:
     void ComposeStowAttachMatrix();
     void ComposeMechAttachMatrix();
     void FlipAttachMatrix( Matrix4d &attach_mat ) const;
+    void KneeFrame( vec3d &axis, vec3d &u, vec3d &u_dir, vec3d &n, vec3d &v, double &gamma ) const;
     void BuildRetractMatrix( Matrix4d &ret_mat, vec3d &knee_pt, vec3d &knee_ax, double k, int isymm ) const;
     void UpdateRetract();
     void BackCalculateRetract();
@@ -241,7 +242,6 @@ public:
 
     void AppendMainSurf( vector < VspSurf > &surfvec, int gear_config ) const;
 
-    bool m_Visible;
     Matrix4d m_StowTransform;
     Matrix4d m_StowSymmTransform;
     Matrix4d m_StowAttachMatrix;
@@ -612,18 +612,17 @@ public:
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
 
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
-    virtual void ChangeID( const string &id );
     virtual void UpdateParents();
     virtual void GetDependencyIDs( vector< string > &ids );
 
     void SetCurrBogieIndex( int i )             { m_CurrBogieIndex = i; }
     int GetCurrBogieIndex()                     { return m_CurrBogieIndex; }
     void DelAllBogies();
-    void ShowAllBogies();
-    void HideAllBogies();
     Bogie *  GetBogie( const string &id ) const;
     vector < string > GetAllBogies();
+    // Number each bogie's group by its place, as they are added and removed.
+    void ReSuffixBogies();
+
     void DelBogie( const int &i );
     void DelBogie( const string &id );
 

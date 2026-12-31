@@ -20,7 +20,6 @@ using namespace vsp;
 ManageGeomScreen::ManageGeomScreen( ScreenMgr* mgr ) : BasicScreen( mgr, 275, 671, "Geom Browser" )
 {
     m_FLTK_Window->callback( staticCloseCB, this );
-    ((VSP_Window*)m_FLTK_Window)->SetKeyCallback( staticScreenCB, this );
 
     m_VehiclePtr = m_ScreenMgr->GetVehiclePtr();
 
@@ -103,9 +102,9 @@ ManageGeomScreen::ManageGeomScreen( ScreenMgr* mgr ) : BasicScreen( mgr, 275, 67
     m_RightLayout.AddButton( m_PasteButton, "Paste" );
     m_RightLayout.AddButton( m_CutButton, "Cut" );
 
-    m_CopyButton.GetFlButton()->shortcut( FL_CTRL + 'c' );
-    m_PasteButton.GetFlButton()->shortcut( FL_CTRL + 'v' );
-    m_CutButton.GetFlButton()->shortcut( FL_CTRL + 'x' );
+    m_CopyButton.GetFlButton()->shortcut( FL_COMMAND + 'c' );
+    m_PasteButton.GetFlButton()->shortcut( FL_COMMAND + 'v' );
+    m_CutButton.GetFlButton()->shortcut( FL_COMMAND + 'x' );
 
     m_RightLayout.AddYGap();
     m_RightLayout.AddDividerBox( "Selection" );
@@ -167,7 +166,13 @@ bool ManageGeomScreen::Update()
     if ( m_NeedsShowHideGeoms )
     {
         m_NeedsShowHideGeoms = false;
+        bool restore_focus = Fl::focus() == m_GeomBrowser;
         ShowHideGeomScreens();
+        if ( restore_focus )
+        {
+            m_FLTK_Window->show();
+            m_GeomBrowser->take_focus();
+        }
     }
 
     if ( IsShown() )
@@ -230,7 +235,7 @@ void ManageGeomScreen::Show()
 //==== Hide Screen ====//
 void ManageGeomScreen::Hide()
 {
-    m_FLTK_Window->hide();
+    VspScreen::Hide();
 }
 
 //==== Load Geom Browser ====//
@@ -463,6 +468,22 @@ void ManageGeomScreen::LoadBrowser()
     }
     m_GeomBrowser->redraw();
 
+    //==== Resync Selection if Active Geoms Changed Outside Browser ====//
+    vector < string > sel_geom_vec = m_SelVec;
+    sel_geom_vec.erase( remove( sel_geom_vec.begin(), sel_geom_vec.end(), m_VehiclePtr->GetID() ), sel_geom_vec.end() );
+    if ( sel_geom_vec != activeVec )
+    {
+        // The geom screens were shown for the old selection; show them again for this one.
+        if ( m_VehSelected )
+        {
+            SetNeedsShowHideGeoms();
+            m_ScreenMgr->SetUpdateFlag( true );
+        }
+        m_VehSelected = false;
+        m_SelVec = activeVec;
+        m_GeomBrowser->deselect_all( nullptr, 0 );
+    }
+
     //==== Select Vehicle if Previously Clicked ====//
     if ( m_VehSelected )
     {
@@ -689,6 +710,7 @@ void ManageGeomScreen::GeomBrowserCallback()
                     if ( tree_items[i]->CheckParent( tree_item ) )
                     {
                         m_GeomBrowser->select_only( tree_item, false );
+                        break;
                     }
                 }
             }
@@ -721,22 +743,17 @@ void ManageGeomScreen::GeomBrowserCallback()
         selVec = GetSelectedBrowserItems();
         if ( selVec == m_SelVec )
         {
+            if ( m_GeomBrowser->GetCBReason() == TREE_CALLBACK_SELECT && Fl::event_clicks() == 0 )
+            {
+                SetNeedsShowHideGeoms();
+            }
             return;
         }
         m_SelVec = selVec;
     }
     else // if icon event happens, append the associated tree item to the selection vector
     {
-        bool has_item = false;
-        for ( int i = 0; i < m_SelVec.size(); i++ )
-        {
-            if ( m_SelVec[i] == icon_event_id )
-            {
-                has_item = true;
-            }
-        }
-
-        if ( !has_item )
+        if ( !vector_contains_val( m_SelVec, icon_event_id ) )
         {
             // if the icon event item not in current selection vector, then select that item only
             TreeIconItem* sel_item = nullptr;
@@ -752,7 +769,6 @@ void ManageGeomScreen::GeomBrowserCallback()
         }
     }
     selVec = m_SelVec;
-
 
     if ( selVec.size() == 1 && selVec[0] == m_VehiclePtr->GetID() )
     {
@@ -837,9 +853,7 @@ void ManageGeomScreen::GeomBrowserCallback()
 
     m_VehiclePtr->SetActiveGeomVec( selGeomVec );
 
-    // ROB comment: these may automatically happen anyways; try and cut these?
     SetNeedsShowHideGeoms();
-    LoadActiveGeomOutput();
 }
 
 //==== Show/NoShow Active Geoms and Children ====//
@@ -992,6 +1006,26 @@ void ManageGeomScreen::EditName( const string &name )
     }
 }
 
+ParmContainer* ManageGeomScreen::GetRenameableSelection()
+{
+    if ( m_SelVec.size() != 1 )
+    {
+        return nullptr;
+    }
+    if ( m_SelVec[0] == m_VehiclePtr->GetID() )
+    {
+        return m_VehiclePtr;
+    }
+
+    // Re-check: the name may have become automatic while the popup was open.
+    Geom* g = m_VehiclePtr->FindGeom( m_SelVec[0] );
+    if ( g && g->NameIsAutomatic() )
+    {
+        return nullptr;
+    }
+    return g;
+}
+
 
 //==== Create Screens ====//
 void ManageGeomScreen::CreateScreens()
@@ -1019,6 +1053,10 @@ void ManageGeomScreen::CreateScreens()
     m_GeomScreenVec[vsp::GEAR_GEOM_SCREEN] = new GearScreen( m_ScreenMgr );
     m_GeomScreenVec[vsp::COBRA_GEOM_SCREEN] = new CobraScreen( m_ScreenMgr );
     m_GeomScreenVec[vsp::CLONE_GEOM_SCREEN] = new CloneScreen( m_ScreenMgr );
+    m_GeomScreenVec[vsp::MDC_BOD_GEOM_SCREEN] = new MdcBodScreen( m_ScreenMgr );
+    m_GeomScreenVec[vsp::MDC_PROTUB_GEOM_SCREEN] = new MdcProtubScreen( m_ScreenMgr );
+    m_GeomScreenVec[vsp::MDC_INLET_GEOM_SCREEN] = new MdcInletScreen( m_ScreenMgr );
+    m_GeomScreenVec[vsp::MDC_FIN_GEOM_SCREEN] = new MdcFinScreen( m_ScreenMgr );
     m_GeomScreenVec[vsp::CYLINDER_GEOM_SCREEN] = new CylinderScreen( m_ScreenMgr );
 
     for ( int i = 0 ; i < ( int )m_GeomScreenVec.size() ; i++ )
@@ -1050,12 +1088,6 @@ void ManageGeomScreen::ShowHideGeomScreens()
         {
             m_GeomScreenVec[ i ]->Hide();
         }
-    }
-
-    //==== Re-show ManageGeomScreen to refocus events for hotkey detection ====//
-    if ( IsShown() )
-    {
-        Show();
     }
 }
 
@@ -1098,41 +1130,12 @@ void ManageGeomScreen::CallBack( Fl_Widget *w )
 
     m_GeomBrowser->HidePopupInput();
 
-    if ( Fl::event_key() == 'x' )
-    {
-        vector < string > selVec = GetActiveGeoms();
-        MainVSPScreen* main_screen = dynamic_cast< MainVSPScreen* >( m_ScreenMgr->GetScreen( vsp::VSP_MAIN_SCREEN ) );
-        if ( main_screen && selVec.size() == 1 )
-        {
-            main_screen->AlignViewToGeom( selVec[0] );
-        }
-    }
-    else if ( w == m_GeomBrowser )
+    if ( w == m_GeomBrowser )
     {
         // first apply rename via popup input if applicable
         if ( m_GeomBrowser->GetCBReason() == TREE_CALLBACK_POPUP_ENTER )
         {
-            ParmContainer* pc = nullptr;
-            TreeIconItem* t = nullptr;
-
-            if ( m_SelVec.size() == 1 )
-            {
-                if ( m_SelVec[0] == m_VehiclePtr->GetID() )
-                {
-                    pc = m_VehiclePtr;
-                }
-                else
-                {
-                    pc = m_VehiclePtr->FindGeom( m_SelVec[0] );
-                }
-            }
-
-            // Re-check: the name may have become automatic while the popup was open.
-            Geom* g = dynamic_cast< Geom* >( pc );
-            if ( g && g->NameIsAutomatic() )
-            {
-                pc = nullptr;
-            }
+            ParmContainer* pc = GetRenameableSelection();
 
             if ( pc )
             {
@@ -1155,26 +1158,7 @@ void ManageGeomScreen::CallBack( Fl_Widget *w )
         // and finally open up new popup callback if needed
         if ( m_GeomBrowser->GetCBReason() == TREE_CALLBACK_POPUP_OPEN )
         {
-            ParmContainer* pc = nullptr;
-            TreeIconItem* t = nullptr;
-
-            if ( m_SelVec.size() == 1 )
-            {
-                if ( m_SelVec[0] == m_VehiclePtr->GetID() )
-                {
-                    pc = m_VehiclePtr;
-                }
-                else
-                {
-                    pc = m_VehiclePtr->FindGeom( m_SelVec[0] );
-                }
-            }
-
-            Geom* g = dynamic_cast< Geom* >( pc );
-            if ( g && g->NameIsAutomatic() )
-            {
-                pc = nullptr;
-            }
+            ParmContainer* pc = GetRenameableSelection();
 
             if ( pc )
             {
@@ -1227,11 +1211,11 @@ void ManageGeomScreen::GuiDeviceCallBack( GuiDevice* device )
     }
     else if ( device == &m_CutButton )
     {
-        DeleteOrCutActiveGeomVec( m_VehiclePtr, true );
+        DeleteOrCutActiveGeomVec( m_VehiclePtr, true, m_ScreenMgr->GetScreen( vsp::VSP_MAIN_SCREEN )->GetFlWindow() );
     }
     else if ( device == &m_DeleteButton )
     {
-        DeleteOrCutActiveGeomVec( m_VehiclePtr, false );
+        DeleteOrCutActiveGeomVec( m_VehiclePtr, false, m_ScreenMgr->GetScreen( vsp::VSP_MAIN_SCREEN )->GetFlWindow() );
     }
     else if ( device == &m_CloneButton )
     {
@@ -1374,7 +1358,6 @@ std::string ManageGeomScreen::getFeedbackGroupName()
 
 void ManageGeomScreen::Set( const std::string &geomId )
 {
-    printf("%s\n", geomId.c_str());
     m_GeomBrowser->deselect_all();
     if ( geomId.empty() )
     {
@@ -1410,10 +1393,25 @@ void ManageGeomScreen::Toggle( const std::string &geomId )
     m_ScreenMgr->SetUpdateFlag( true );
 }
 
+void ManageGeomScreen::SetActiveGeoms( const vector < string > & geomIds )
+{
+    m_GeomBrowser->deselect_all();
+    m_VehiclePtr->SetActiveGeomVec( geomIds );
+    m_SelVec = m_VehiclePtr->GetActiveGeomVec();
+
+    SetNeedsShowHideGeoms();
+    m_ScreenMgr->SetUpdateFlag( true );
+}
+
 void ManageGeomScreen::TriggerPickSwitch()
 {
     m_PickButton.GetFlButton()->value( !m_PickButton.GetFlButton()->value() );
     m_ScreenMgr->SetUpdateFlag( true );
+}
+
+bool ManageGeomScreen::IsPicking()
+{
+    return m_PickButton.GetFlButton()->value() != 0;
 }
 
 void ManageGeomScreen::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )

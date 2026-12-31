@@ -11,6 +11,7 @@
 #include "APIErrorMgr.h"
 #include "APITestSuiteCFDMesh.h"
 #include "APIDefines.h"
+#include "CfdMeshMgr.h"
 
 #include<fstream>
 
@@ -152,11 +153,11 @@ void APITestSuiteCFDMesh::TestSurfaceIntersection()
     //This is a smoke test that scaling the model does not change the exported
     //topology, using file size as a rough stand in.  IGES and STEP are text
     //formats whose parameter data is packed into records, so the size follows
-    //the number of characters it takes to write each coordinate.  Scaling to
-    //0.01x turns values like 1.234567 into 1.234567E-03 and legitimately grows
-    //the IGES file by about 12%, which the old 10% limit called a failure.
-    //Measured with the pod and wing below: IGES +11.9% and STEP +5.7% at 0.01x,
-    //IGES +2.6% and STEP +0.7% at 100x.
+    //the number of characters it takes to write each coordinate.  The
+    //intersection curves are fit to STEPTol, a length, so the scaled model is
+    //written with STEPTol scaled alike and gets the same curves.  Measured with
+    //the pod and wing below: IGES +3.7% and STEP +4.2% at 0.01x, IGES +1.2% and
+    //STEP -0.3% at 100x.
     double test_compare_value = 20; //20%
 
     //Add and edit Geometry
@@ -175,7 +176,7 @@ void APITestSuiteCFDMesh::TestSurfaceIntersection()
     printf( "COMPLETE\n" );
 }
 
-void APITestSuiteCFDMesh::RunAnalysis( const vector < string > &file_1, const vector < string > &file_2 )
+void APITestSuiteCFDMesh::RunAnalysis( const vector < string > &file_1, const vector < string > &file_2, double tol_scale )
 {
     //Get analysis type
     string analysis_name = "SurfaceIntersection";
@@ -197,6 +198,11 @@ void APITestSuiteCFDMesh::RunAnalysis( const vector < string > &file_1, const ve
 
     vsp::SetIntAnalysisInput( analysis_name, "STEPRepresentation", representation, 0 );
 
+    //Fit the intersection curves to a tolerance scaled with the model
+    vector < double > tol = vsp::GetDoubleAnalysisInput( analysis_name, "STEPTol" );
+    tol[0] *= tol_scale;
+    vsp::SetDoubleAnalysisInput( analysis_name, "STEPTol", tol, 0 );
+
     // list inputs, type, and current values
     vsp::PrintAnalysisInputs( analysis_name );
 
@@ -213,7 +219,7 @@ void APITestSuiteCFDMesh::RunScaleTest( double scale_value, double test_compare_
     step_name_before.push_back( "API_Trimmed_STEP_Orig.stp" );
 
     //Run analysis before scaling Geometry
-    RunAnalysis( iges_name_before, step_name_before );
+    RunAnalysis( iges_name_before, step_name_before, 1.0 );
 
     //Get the size of files after the first analysis
     int iges_file_size_before_scale = GetFileSize( iges_name_before[0] );
@@ -239,7 +245,7 @@ void APITestSuiteCFDMesh::RunScaleTest( double scale_value, double test_compare_
     step_name_after.push_back( "API_Trimmed_STEP_Scaled.stp" );
 
     //Run analysis after scaling geometry
-    RunAnalysis( iges_name_after, step_name_after );
+    RunAnalysis( iges_name_after, step_name_after, scale_value );
     
     //Reset Scale to original size
     vsp::ScaleSet( vsp::SET_ALL, 1 / scale_value );
@@ -316,7 +322,7 @@ void APITestSuiteCFDMesh::CFDMeshAnalysisTest()
     vector < double > nCircSegNums{ 16.0 };
     vsp::SetDoubleAnalysisInput( analysis_name, "NCircSeg", nCircSegNums, 0 );
     vector < double > growthRationNums{ 1.3 };
-    vsp::SetDoubleAnalysisInput( analysis_name, "GrowthRatio", growthRationNums, 0 );
+    vsp::SetDoubleAnalysisInput( analysis_name, "GrowRatio", growthRationNums, 0 );
     vector < double > relCurveTolNums{ 0.01 };
     vsp::SetDoubleAnalysisInput( analysis_name, "RelCurveTol", relCurveTolNums, 0 );
 
@@ -423,7 +429,7 @@ void APITestSuiteCFDMesh::FEAMeshAnalysisTest()
     vector < double > nCircSegNums{ 16.0 };
     vsp::SetDoubleAnalysisInput( analysis_name, "NCircSeg", nCircSegNums, 0 );
     vector < double > growthRationNums{ 1.3 };
-    vsp::SetDoubleAnalysisInput( analysis_name, "GrowthRatio", growthRationNums, 0 );
+    vsp::SetDoubleAnalysisInput( analysis_name, "GrowRatio", growthRationNums, 0 );
     // list inputs, type, and current values
     vsp::PrintAnalysisInputs( analysis_name );
 
@@ -471,4 +477,105 @@ void APITestSuiteCFDMesh::FEAMeshAnalysisTest()
     TEST_ASSERT( !vsp::ErrorMgr.PopErrorAndPrint( stdout ) );    //PopErrorAndPrint returns TRUE if there is an error we want ASSERT to check that this is FALSE
     printf( "COMPLETE\n" );
 
+}
+// What the CFD Mesh screen draws before a run comes from the settings as they are: the Sets
+// whose sources and wakes are shown, and the far field box.
+void APITestSuiteCFDMesh::ThePreviewsFollowTheSettings()
+{
+    printf( "APITestSuiteCFDMesh::ThePreviewsFollowTheSettings()\n" );
+    vsp::VSPRenew();
+
+    vsp::AddGeom( "POD" );
+    vsp::Update();
+
+    string settings = vsp::FindContainer( "CFDMeshSettings", 0 );
+    vsp::SetParmVal( vsp::FindParm( settings, "Set", "Global" ), vsp::SET_NOT_SHOWN );
+    vsp::SetParmVal( vsp::FindParm( settings, "FarMesh", "FarField" ), 1.0 );
+    vsp::SetParmVal( vsp::FindParm( settings, "FarXScale", "FarField" ), 3.0 );
+
+    CfdMeshMgr.Update();
+
+    TEST_ASSERT( CfdMeshMgr.GetCfdSettingsPtr()->m_SelectedSetIndex == vsp::SET_NOT_SHOWN );
+    TEST_ASSERT( CfdMeshMgr.GetCfdSettingsPtr()->m_FarMeshFlag );
+    TEST_ASSERT_DELTA( CfdMeshMgr.GetCfdSettingsPtr()->m_FarXScale, 3.0, 1e-12 );
+
+    TEST_ASSERT( !vsp::ErrorMgr.PopErrorAndPrint( stdout ) );
+}
+
+// The faces the CFD Mesh screen would draw, with each display setting as given: the visible
+// triangle and quad objects' points, three to a triangle and four to a quad.
+static int CountDrawnFaces( const string & settings, int colormode, bool colored, bool wake )
+{
+    vsp::SetParmVal( vsp::FindParm( settings, "ColorTagsFlag", "DrawMesh" ), colored );
+    vsp::SetParmVal( vsp::FindParm( settings, "ColorReasonFlag", "DrawMesh" ), colormode );
+    vsp::SetParmVal( vsp::FindParm( settings, "DrawWake", "DrawMesh" ), wake );
+    CfdMeshMgr.UpdateDisplaySettings();
+
+    vector< DrawObj* > dos;
+    CfdMeshMgr.LoadDrawObjs( dos );
+
+    int nface = 0;
+    for ( int i = 0; i < ( int ) dos.size(); i++ )
+    {
+        if ( !dos[i]->m_Visible )
+        {
+            continue;
+        }
+        int type = dos[i]->m_Type;
+        if ( type == DrawObj::VSP_CFD_HIDDEN_TRIS || type == DrawObj::VSP_SHADED_TRIS )
+        {
+            nface += ( int ) dos[i]->m_PntVec.size() / 3;
+        }
+        else if ( type == DrawObj::VSP_CFD_HIDDEN_QUADS || type == DrawObj::VSP_SHADED_QUADS )
+        {
+            nface += ( int ) dos[i]->m_PntVec.size() / 4;
+        }
+    }
+    return nface;
+}
+
+// Every face of a mesh is drawn once in each way of coloring it, and a wake that is hidden is
+// hidden in each of them.
+void APITestSuiteCFDMesh::EachMeshFaceIsDrawnOnce()
+{
+    printf( "APITestSuiteCFDMesh::EachMeshFaceIsDrawnOnce()\n" );
+    vsp::VSPRenew();
+
+    string wid = vsp::AddGeom( "WING" );
+    vsp::SetCFDWakeFlag( wid, true );
+    vsp::Update();
+
+    string analysis_name = "CfdMeshAnalysis";
+    vsp::SetAnalysisInputDefaults( analysis_name );
+    vsp::SetDoubleAnalysisInput( analysis_name, "BaseLen", { 0.5 } );
+    vsp::SetDoubleAnalysisInput( analysis_name, "MinLen", { 0.05 } );
+    vector < int > off = { 0 };
+    vsp::SetIntAnalysisInput( analysis_name, "STLFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "POLYFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "TRIFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "FACETFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "OBJFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "GMSHFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "VSPGEOMFileFlag", off );
+    vsp::SetIntAnalysisInput( analysis_name, "POGSFileFlag", off );
+    vsp::ExecAnalysis( analysis_name );
+
+    string settings = vsp::FindContainer( "CFDMeshSettings", 0 );
+
+    int all = CountDrawnFaces( settings, vsp::TAG, true, true );
+    int body = CountDrawnFaces( settings, vsp::TAG, true, false );
+    printf( "\tfaces drawn %d, without the wake %d\n", all, body );
+    TEST_ASSERT( all > 0 );
+    TEST_ASSERT( body > 0 );
+    TEST_ASSERT( body < all );
+
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::TAG, false, true ), all );
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::REASON, true, true ), all );
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::QUALITY_ANGLE, true, true ), all );
+
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::TAG, false, false ), body );
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::REASON, true, false ), body );
+    TEST_ASSERT_EQUALS( CountDrawnFaces( settings, vsp::QUALITY_ANGLE, true, false ), body );
+
+    TEST_ASSERT( !vsp::ErrorMgr.PopErrorAndPrint( stdout ) );
 }

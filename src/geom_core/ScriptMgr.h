@@ -139,6 +139,7 @@ private:
 
     CScriptArray* GetGeomTypes();
     CScriptArray* PasteGeomClipboard( const string & parent = string() );
+    CScriptArray* ConvertMdcFinToWing( const string & geom_id, bool replace_flag );
     CScriptArray* FindGeoms();
     CScriptArray* FindGeomsWithName( const string & name );
     CScriptArray* GetGeomParmIDs( const string & geom_id );
@@ -167,6 +168,18 @@ private:
     CScriptArray* GetAllParmLinks();
     CScriptArray* FindResultsIDs( const string & name );
     CScriptArray* GetAllResultsIDs();
+    CScriptArray* GetAllResultsPlotIDs();
+    CScriptArray* GetResultsCurveIDs( const string & plot_id );
+    void SetResultsCurveSources( const string & curve_id, CScriptArray* names, CScriptArray* case_names );
+    CScriptArray* GetResultsCurveSourceNames( const string & curve_id );
+    CScriptArray* GetResultsCurveSourceCaseNames( const string & curve_id );
+    void SetResultsCurveYVars( const string & curve_id, CScriptArray* labels );
+    CScriptArray* GetResultsCurveYVars( const string & curve_id );
+    CScriptArray* GetResultsCurveResultIDs( const string & curve_id );
+    void SetResultsCurveChosenIDs( const string & curve_id, CScriptArray* results_ids );
+    CScriptArray* GetResultsCurveChosenIDs( const string & curve_id );
+    CScriptArray* GetResultsPlotVarLabels( const string & results_id, bool matrix_rows );
+    CScriptArray* GetResultsPlotVarData( const string & results_id, const string & label, bool matrix_rows );
     CScriptArray* GetAttributeIDVec( const string & collID, const string & attributeName );
     CScriptArray* GetAvailableCSNameVec( int CSGroupIndex );
     CScriptArray* GetAvailableCSNameVecByID( const string & group_id );
@@ -259,6 +272,7 @@ private:
     CScriptArray* FindContainersWithName( const string & name );
     CScriptArray* FindContainerGroupNames( const string & parm_container_id );
     CScriptArray* FindContainerParmIDs( const string & parm_container_id );
+    CScriptArray* SetParmVals( CScriptArray* parm_ids, CScriptArray* vals );
     CScriptArray* GetAllUserParms();
     CScriptArray* GetUpperCSTCoefs( const string & xsec_id );
     CScriptArray* GetLowerCSTCoefs( const string & xsec_id );
@@ -294,6 +308,7 @@ private:
     CScriptArray* GetVKTAirfoilCpDist( const double &alpha, const double &epsilon, const double &kappa, const double &tau, CScriptArray* xyz_data );
     CScriptArray* GetEllipsoidSurfPnts( const vec3d& center, const vec3d& abc_rad, int u_npts = 20, int w_npts = 20 );
     CScriptArray* GetFeatureLinePnts( const string & geom_id );
+    CScriptArray* GetGeomDisplayTessPnts( const string & geom_id, int surf_index );
     CScriptArray* GetEllipsoidCpDist( CScriptArray* surf_pnt_vec, const vec3d& abc_rad, const vec3d& V_inf );
 
     CScriptArray* GetAirfoilCoordinates( const string & geom_id, const double &foilsurf_u );

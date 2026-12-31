@@ -70,12 +70,16 @@
 
     \defgroup CustomGeom Custom Geometry Functions
     \brief This functions grouped here are used to create and manipulate Custom Components. Custom components
-    are defined in \\*.vsppart files included in the /"Custom Scripts/" directory. Examples of Custom Components
-    are available in the directory for reference. OpenVSP looks in 3 locations for the /"Custom Scripts/" folder,
-    where Custom Components are loaded: the root directory, the VSP executable directory, and the home directory.
+    are defined in \\*.vsppart files in a CustomScripts directory. Examples of Custom Components are in the
+    CustomScripts directory installed with OpenVSP. OpenVSP reads the CustomScripts folder in three places, in
+    this order, once when it starts: the working directory, the home directory, and the directory of the VSP
+    executable.
     Note, these functions are specific to defining Custom Components and can't be called from standard API scripts
     (i.e. \\*.vspscript). However, a Custom Component can be created as a \\*.vsppart file and then accessed through
     secondary API scripts.
+    A Custom Component's cross sections, and the sub-surfaces its script adds, are internal to the component: the Parm
+    editors and link pickers do not list them, and the API reaches them only from the component's own script.  The
+    sub-surfaces its script adds are not saved, since its Init adds them again when the model is read.
     \ref index "Click here to return to the main page"
 
     \defgroup DesignFile Design File Functions
@@ -122,6 +126,10 @@
     \brief The functions in this group allow for sets to be scaled, rotated, and translated.
     \ref index "Click here to return to the main page"
 
+    \defgroup HumanGeom HumanGeom Functions
+    \brief This group of functions is available for interacting with a HumanGeom through the API.
+    \ref index "Click here to return to the main page"
+
     \defgroup Matrix4d Matrix4d Functions
     \brief API functions that utilize the Matrix4d class are grouped here. For details of the class, including member functions, see Matrix4d.
     \ref index "Click here to return to the main page"
@@ -166,6 +174,12 @@
     \defgroup Results Results Manager Functions
     \brief This group is for functions included in the Results Manager. The Results Manager stores
     analysis results and provides methods to get, print, and export them.
+    \ref index "Click here to return to the main page"
+
+    \defgroup ResultsPlot Results Plot Functions
+    \brief This group is for functions that make and edit Results plots.  Plots are saved with the model and
+    shown on the Plot tab of the Results viewer.  Each plot holds curves that name the kinds of Result and the
+    variables they plot.
     \ref index "Click here to return to the main page"
 
     \defgroup RoutingGeom RoutingGeom Functions
@@ -2776,7 +2790,7 @@ extern void ComputeDegenGeom( int set, int file_export_types );
     \ingroup CFDMesh
 */
 /*!
-    Create a CFD Mesh for the components in the set. This analysis cannot be run through the Analysis Manager. When the CFD Mesh UseMode flag is on, the sets of its mode replace set and degenset.
+    Create a CFD Mesh for the components in the set. This function is deprecated: it is kept so that existing scripts still work, but new scripts should run the Analysis Manager's 'CfdMeshAnalysis' instead. When the CFD Mesh UseMode flag is on, the sets of its mode replace set and degenset.
     \forcpponly
     \code{.cpp}
     //==== Add Pod Geometry ====//
@@ -2840,7 +2854,7 @@ extern void ComputeDegenGeom( int set, int file_export_types );
     DeleteGeom( mesh_id )
     \endcode
     \endPythonOnly
-    \sa COMPUTATION_FILE_TYPE
+    \sa SetAnalysisInputDefaults, PrintAnalysisInputs, ExecAnalysis, COMPUTATION_FILE_TYPE
     \param [in] set int Set index (i.e. SET_ALL)
     \param [in] degenset int DegenSet index (i.e. SET_NONE)
     \param [in] file_export_types int CFD Mesh file type to export (supports XOR i.e CFD_SRF_TYPE & CFD_STL_TYPE)
@@ -5505,7 +5519,7 @@ extern void SetIntAnalysisInput( const std::string & analysis, const std::string
     \sa GetDoubleAnalysisInput
     \param [in] analysis string Analysis name
     \param [in] name string Input name
-    \param [in] indata vector<double> Array of double values to set the input to
+    \param [in] indata vector\<double\> Array of double values to set the input to
     \param [in] index int Data index
 */
 
@@ -5546,7 +5560,7 @@ extern void SetDoubleAnalysisInput( const std::string & analysis, const std::str
     \sa GetStringAnalysisInput
     \param [in] analysis string Analysis name
     \param [in] name string Input name
-    \param [in] indata vector<string> Array of string values to set the input to
+    \param [in] indata vector\<string\> Array of string values to set the input to
     \param [in] index int Data index
 */
 
@@ -6710,6 +6724,93 @@ extern std::vector < std::string > GetGeometryAnalysisCutoutVec( const std::stri
     \ingroup Analysis
 */
 /*!
+    Set the name of a file a Geometry Analysis writes, or an empty string to return to the default name.
+
+    The COMP_GEOM, PLANAR_SLICE, PROJ_AREA, and MASS_PROP analyses can write the files their legacy forms
+    write.  Each file is written only when its flag is set.  The flags are Parms of the case in group
+    InterferenceCase, off by default:  CompGeomTxtFileFlag (COMP_GEOM_TXT_TYPE) and CompGeomCsvFileFlag
+    (COMP_GEOM_CSV_TYPE) for COMP_GEOM, SliceTxtFileFlag (SLICE_TXT_TYPE) for PLANAR_SLICE,
+    ProjAreaCsvFileFlag (PROJ_AREA_CSV_TYPE) for PROJ_AREA, and MassPropTxtFileFlag (MASS_PROP_TXT_TYPE)
+    for MASS_PROP.  A name that is set is saved with the model, relative to the model file.
+    \forcpponly
+    \code{.cpp}
+    string ga_id = AddGeometryAnalysis();
+
+    SetParmVal( FindParm( ga_id, "IntererenceCheckType", "InterferenceCase" ), COMP_GEOM );
+    SetParmVal( FindParm( ga_id, "CompGeomTxtFileFlag", "InterferenceCase" ), 1.0 );
+
+    SetGeometryAnalysisFileName( ga_id, COMP_GEOM_TXT_TYPE, "MyCompGeom.txt" );
+
+    if ( GetGeometryAnalysisFileName( ga_id, COMP_GEOM_TXT_TYPE ) != "MyCompGeom.txt" )
+    {
+        Print( "ERROR: SetGeometryAnalysisFileName did not set the name" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    ga_id = AddGeometryAnalysis()
+
+    SetParmVal( FindParm( ga_id, "IntererenceCheckType", "InterferenceCase" ), COMP_GEOM )
+    SetParmVal( FindParm( ga_id, "CompGeomTxtFileFlag", "InterferenceCase" ), 1.0 )
+
+    SetGeometryAnalysisFileName( ga_id, COMP_GEOM_TXT_TYPE, "MyCompGeom.txt" )
+
+    assert GetGeometryAnalysisFileName( ga_id, COMP_GEOM_TXT_TYPE ) == "MyCompGeom.txt", "SetGeometryAnalysisFileName did not set the name"
+
+    \endcode
+    \endPythonOnly
+    \sa GetGeometryAnalysisFileName, COMPUTATION_FILE_TYPE
+    \param [in] geom_analysis_id string Geometry Analysis case ID
+    \param [in] file_type int File type enum (i.e. COMP_GEOM_TXT_TYPE, SLICE_TXT_TYPE)
+    \param [in] file_name string File name, or an empty string for the default
+*/
+
+extern void SetGeometryAnalysisFileName( const std::string & geom_analysis_id, int file_type, const std::string & file_name );
+
+/*!
+    \ingroup Analysis
+*/
+/*!
+    Get the name of a file a Geometry Analysis writes.  Until a name is set, this is the default:  the model's
+    file name without .vsp3, the case name with spaces made underscores, and the suffix of the legacy file
+    (i.e. _CompGeom.txt, _CompGeom.csv, _Slice.txt, _ProjArea.csv, _MassProps.txt).
+    \forcpponly
+    \code{.cpp}
+    string ga_id = AddGeometryAnalysis();
+
+    string fname = GetGeometryAnalysisFileName( ga_id, SLICE_TXT_TYPE );
+
+    if ( fname.findFirst( "_Slice.txt" ) < 0 )
+    {
+        Print( "ERROR: GetGeometryAnalysisFileName did not return the default name" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    ga_id = AddGeometryAnalysis()
+
+    fname = GetGeometryAnalysisFileName( ga_id, SLICE_TXT_TYPE )
+
+    assert fname.endswith( "_Slice.txt" ), "GetGeometryAnalysisFileName did not return the default name"
+
+    \endcode
+    \endPythonOnly
+    \sa SetGeometryAnalysisFileName, COMPUTATION_FILE_TYPE
+    \param [in] geom_analysis_id string Geometry Analysis case ID
+    \param [in] file_type int File type enum (i.e. COMP_GEOM_TXT_TYPE, SLICE_TXT_TYPE)
+    \return string File name
+*/
+
+extern std::string GetGeometryAnalysisFileName( const std::string & geom_analysis_id, int file_type );
+
+/*!
+    \ingroup Analysis
+*/
+/*!
     Delete one geometry analysis case.
     \forcpponly
     \code{.cpp}
@@ -7056,7 +7157,8 @@ extern std::string SummarizeAttributesAsTree();
     \ingroup Attributes
 */
 /*!
-    Returns a vector of string IDs for all Attributes in the vehicle
+    Returns a vector of string IDs for all Attributes in the vehicle, except those of an FEA sub-surface or of its
+    Parms.
     \forcpponly
     \code{.cpp}
     //==== Attributes: FindAllAttributes ====//
@@ -7094,7 +7196,8 @@ extern std::vector < std::string > FindAllAttributes();
     \ingroup Attributes
 */
 /*!
-    Returns all attributes that contain the string search_str within their name, case insensitive, sorted by name and then by ID
+    Returns all attributes that contain the string search_str within their name, case insensitive, sorted by name and then by ID.
+    The attributes of an FEA sub-surface and of its Parms are left out.
     \forcpponly
     \code{.cpp}
     //==== Attributes: FindAttributesByName ====//
@@ -7330,7 +7433,8 @@ extern std::vector< std::string > FindAttributesInCollectionByName( const std::s
     \ingroup Attributes
 */
 /*!
-    Get array of IDs of all OpenVSP entities that have populated attributeCollections
+    Get array of IDs of all OpenVSP entities that have populated attributeCollections, except FEA sub-surfaces and
+    their Parms.
     Includes attributeGroups
     \forcpponly
     \code{.cpp}
@@ -10866,6 +10970,72 @@ extern void DeleteResult( const std::string & id );
     \ingroup Results
 */
 /*!
+    Give a Result a nickname, a note to tell it from other Results.  The nickname leads the Result's name in the
+    Results viewer's list and in Results plot legends.  A Result has no nickname, an empty string, until one is given,
+    and an empty string removes it.  Results, and so their nicknames, are not saved with the model.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();
+
+    string res_id = FindLatestResultsID( "Test_Results" );
+
+    SetResultsNickname( res_id, "Baseline" );
+
+    if ( GetResultsNickname( res_id ) != "Baseline" )          { Print( "ERROR: SetResultsNickname" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()
+
+    res_id = FindLatestResultsID( "Test_Results" )
+
+    SetResultsNickname( res_id, "Baseline" )
+
+    assert GetResultsNickname( res_id ) == "Baseline", "SetResultsNickname"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsNickname
+    \param [in] results_id string Results ID
+    \param [in] nickname string Nickname, empty for none
+*/
+
+extern void SetResultsNickname( const std::string & results_id, const std::string & nickname );
+
+/*!
+    \ingroup Results
+*/
+/*!
+    Get a Result's nickname, empty when it has none.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();
+
+    string res_id = FindLatestResultsID( "Test_Results" );
+
+    if ( GetResultsNickname( res_id ) != "" )                  { Print( "ERROR: GetResultsNickname of a new Result" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()
+
+    res_id = FindLatestResultsID( "Test_Results" )
+
+    assert GetResultsNickname( res_id ) == "", "GetResultsNickname of a new Result"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsNickname
+    \param [in] results_id string Results ID
+    \return string Nickname, empty for none
+*/
+
+extern std::string GetResultsNickname( const std::string & results_id );
+
+/*!
+    \ingroup Results
+*/
+/*!
     Export a result to CSV
     \forcpponly
     \code{.cpp}
@@ -11144,6 +11314,914 @@ extern void PrintResultsDocs( const std::string &results_id );
 */
 
 extern void WriteTestResults();
+
+//======================== Results Plot Functions ================================//
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Add a Results plot to the model.  The plot starts with one empty curve and becomes the active plot.
+    A plot's axes and style are Parms in group "ResultsPlot" (XMin, XMax, YMin, YMax and their XMinManual etc.
+    flags, XLog, YLog, ShowLines, ShowPoints and Legend, see RESULTS_PLOT_LEGEND), and its name is set with
+    SetContainerName.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+
+    if ( GetAllResultsPlotIDs().size() != 1 )                 { Print( "ERROR: AddResultsPlot" ); __failure++; }
+    if ( GetResultsCurveIDs( plot_id ).size() != 1 )          { Print( "ERROR: AddResultsPlot did not add a curve" ); __failure++; }
+    if ( GetActiveResultsPlot() != plot_id )                  { Print( "ERROR: AddResultsPlot did not make the plot active" ); __failure++; }
+
+    // The axes are Parms.
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 );
+    SetParmVal( FindParm( plot_id, "Legend", "ResultsPlot" ), RESULTS_LEGEND_UPPER_LEFT );
+
+    SetContainerName( plot_id, "Lift Curve" );
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+
+    assert len( GetAllResultsPlotIDs() ) == 1, "AddResultsPlot"
+    assert len( GetResultsCurveIDs( plot_id ) ) == 1, "AddResultsPlot did not add a curve"
+    assert GetActiveResultsPlot() == plot_id, "AddResultsPlot did not make the plot active"
+
+    # The axes are Parms.
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 )
+    SetParmVal( FindParm( plot_id, "Legend", "ResultsPlot" ), RESULTS_LEGEND_UPPER_LEFT )
+
+    SetContainerName( plot_id, "Lift Curve" )
+    \endcode
+    \endPythonOnly
+    \sa CopyResultsPlot, DeleteResultsPlot, AddResultsCurve, SetContainerName
+    \return string ID of the new plot
+*/
+
+extern std::string AddResultsPlot();
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Add a copy of a Results plot, with copies of its curves.  The copy becomes the active plot.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    SetParmVal( FindParm( plot_id, "XLog", "ResultsPlot" ), 1.0 );
+
+    string copy_id = CopyResultsPlot( plot_id );
+
+    if ( copy_id == plot_id || GetAllResultsPlotIDs().size() != 2 )    { Print( "ERROR: CopyResultsPlot" ); __failure++; }
+    if ( GetParmVal( FindParm( copy_id, "XLog", "ResultsPlot" ) ) != 1.0 )  { Print( "ERROR: CopyResultsPlot lost a Parm" ); __failure++; }
+    if ( GetResultsCurveIDs( copy_id ).size() != 1 )                  { Print( "ERROR: CopyResultsPlot lost the curve" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    SetParmVal( FindParm( plot_id, "XLog", "ResultsPlot" ), 1.0 )
+
+    copy_id = CopyResultsPlot( plot_id )
+
+    assert copy_id != plot_id and len( GetAllResultsPlotIDs() ) == 2, "CopyResultsPlot"
+    assert GetParmVal( FindParm( copy_id, "XLog", "ResultsPlot" ) ) == 1.0, "CopyResultsPlot lost a Parm"
+    assert len( GetResultsCurveIDs( copy_id ) ) == 1, "CopyResultsPlot lost the curve"
+    \endcode
+    \endPythonOnly
+    \sa AddResultsPlot
+    \param [in] plot_id string Results plot ID
+    \return string ID of the copy
+*/
+
+extern std::string CopyResultsPlot( const std::string & plot_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Delete a Results plot and its curves.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+
+    DeleteResultsPlot( plot_id );
+
+    if ( GetAllResultsPlotIDs().size() != 0 )                 { Print( "ERROR: DeleteResultsPlot" ); __failure++; }
+    if ( GetActiveResultsPlot() != "" )                       { Print( "ERROR: DeleteResultsPlot left it active" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+
+    DeleteResultsPlot( plot_id )
+
+    assert len( GetAllResultsPlotIDs() ) == 0, "DeleteResultsPlot"
+    assert GetActiveResultsPlot() == "", "DeleteResultsPlot left it active"
+    \endcode
+    \endPythonOnly
+    \sa AddResultsPlot, DeleteAllResultsPlots
+    \param [in] plot_id string Results plot ID
+*/
+
+extern void DeleteResultsPlot( const std::string & plot_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Delete every Results plot.
+    \forcpponly
+    \code{.cpp}
+    AddResultsPlot();
+    AddResultsPlot();
+
+    DeleteAllResultsPlots();
+
+    if ( GetAllResultsPlotIDs().size() != 0 )                 { Print( "ERROR: DeleteAllResultsPlots" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    AddResultsPlot()
+    AddResultsPlot()
+
+    DeleteAllResultsPlots()
+
+    assert len( GetAllResultsPlotIDs() ) == 0, "DeleteAllResultsPlots"
+    \endcode
+    \endPythonOnly
+    \sa DeleteResultsPlot
+*/
+
+extern void DeleteAllResultsPlots();
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Write a Results plot to a file of its own: its name, axes, style and curves, without any Results.  The curves
+    name kinds of Result and variables, not particular Results, so ReadResultsPlotFile can bring the plot into
+    another model, where it plots that model's Results of the same kinds.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    SetContainerName( plot_id, "Drag Polar" );
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 );
+
+    WriteResultsPlotFile( plot_id, "DragPolar.vspplot" );
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    SetContainerName( plot_id, "Drag Polar" )
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 )
+
+    WriteResultsPlotFile( plot_id, "DragPolar.vspplot" )
+    \endcode
+    \endPythonOnly
+    \sa ReadResultsPlotFile
+    \param [in] plot_id string Results plot ID
+    \param [in] file_name string File name, by convention ending in .vspplot
+*/
+
+extern void WriteResultsPlotFile( const std::string & plot_id, const std::string & file_name );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Add the Results plot a file written by WriteResultsPlotFile holds.  The plot goes after the others and becomes the
+    active plot; a name already taken gets a number added.  Its curves plot the Results of the kinds they name that
+    the model has, and stay empty until it has some.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    SetContainerName( plot_id, "Drag Polar" );
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 );
+    WriteResultsPlotFile( plot_id, "DragPolar.vspplot" );
+
+    VSPRenew();
+
+    string read_id = ReadResultsPlotFile( "DragPolar.vspplot" );
+
+    if ( GetActiveResultsPlot() != read_id )                  { Print( "ERROR: ReadResultsPlotFile" ); __failure++; }
+    if ( GetContainerName( read_id ) != "Drag Polar" )        { Print( "ERROR: ReadResultsPlotFile lost the name" ); __failure++; }
+    if ( GetParmVal( FindParm( read_id, "YLog", "ResultsPlot" ) ) != 1.0 )  { Print( "ERROR: ReadResultsPlotFile lost a Parm" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    SetContainerName( plot_id, "Drag Polar" )
+    SetParmVal( FindParm( plot_id, "YLog", "ResultsPlot" ), 1.0 )
+    WriteResultsPlotFile( plot_id, "DragPolar.vspplot" )
+
+    VSPRenew()
+
+    read_id = ReadResultsPlotFile( "DragPolar.vspplot" )
+
+    assert GetActiveResultsPlot() == read_id, "ReadResultsPlotFile"
+    assert GetContainerName( read_id ) == "Drag Polar", "ReadResultsPlotFile lost the name"
+    assert GetParmVal( FindParm( read_id, "YLog", "ResultsPlot" ) ) == 1.0, "ReadResultsPlotFile lost a Parm"
+    \endcode
+    \endPythonOnly
+    \sa WriteResultsPlotFile
+    \param [in] file_name string File name
+    \return string ID of the new plot
+*/
+
+extern std::string ReadResultsPlotFile( const std::string & file_name );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the IDs of every Results plot, in the order the Results viewer lists them.
+    \forcpponly
+    \code{.cpp}
+    string first_id = AddResultsPlot();
+    string second_id = AddResultsPlot();
+
+    array < string > @plot_ids = GetAllResultsPlotIDs();
+
+    if ( plot_ids.size() != 2 || plot_ids[0] != first_id || plot_ids[1] != second_id )
+    {
+        Print( "ERROR: GetAllResultsPlotIDs" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    first_id = AddResultsPlot()
+    second_id = AddResultsPlot()
+
+    plot_ids = GetAllResultsPlotIDs()
+
+    assert list( plot_ids ) == [ first_id, second_id ], "GetAllResultsPlotIDs"
+    \endcode
+    \endPythonOnly
+    \sa AddResultsPlot
+    \return vector\<string\> Results plot IDs
+*/
+
+extern std::vector < std::string > GetAllResultsPlotIDs();
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Make a Results plot the active one, the plot the Results viewer shows.
+    \forcpponly
+    \code{.cpp}
+    string first_id = AddResultsPlot();
+    string second_id = AddResultsPlot();
+
+    SetActiveResultsPlot( first_id );
+
+    if ( GetActiveResultsPlot() != first_id )                 { Print( "ERROR: SetActiveResultsPlot" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    first_id = AddResultsPlot()
+    second_id = AddResultsPlot()
+
+    SetActiveResultsPlot( first_id )
+
+    assert GetActiveResultsPlot() == first_id, "SetActiveResultsPlot"
+    \endcode
+    \endPythonOnly
+    \sa GetActiveResultsPlot
+    \param [in] plot_id string Results plot ID
+*/
+
+extern void SetActiveResultsPlot( const std::string & plot_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the ID of the active Results plot, the plot the Results viewer shows.
+    \forcpponly
+    \code{.cpp}
+    if ( GetActiveResultsPlot() != "" )                       { Print( "ERROR: GetActiveResultsPlot with no plots" ); __failure++; }
+
+    string plot_id = AddResultsPlot();
+
+    if ( GetActiveResultsPlot() != plot_id )                  { Print( "ERROR: GetActiveResultsPlot" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    assert GetActiveResultsPlot() == "", "GetActiveResultsPlot with no plots"
+
+    plot_id = AddResultsPlot()
+
+    assert GetActiveResultsPlot() == plot_id, "GetActiveResultsPlot"
+    \endcode
+    \endPythonOnly
+    \sa SetActiveResultsPlot
+    \return string Active Results plot ID, empty when there are no plots
+*/
+
+extern std::string GetActiveResultsPlot();
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Add an empty curve to a Results plot.  A curve plots kinds of Result, named with SetResultsCurveSources, and
+    the variables named with SetResultsCurveXVar and SetResultsCurveYVars.  How it plots them is set by Parms in group
+    "ResultsCurve": Mode (see RESULTS_PLOT_MODE), Element (see RESULTS_PLOT_ELEMENT), MatrixRows, and Run (0 for every
+    run of each kind of Result, 1 for the newest, 2 for the one before it, and so on).
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+
+    string curve_id = AddResultsCurve( plot_id );
+
+    if ( GetResultsCurveIDs( plot_id ).size() != 2 )          { Print( "ERROR: AddResultsCurve" ); __failure++; }
+
+    // Plot the newest run only, one point per Result.
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), 1.0 );
+    SetParmVal( FindParm( curve_id, "Mode", "ResultsCurve" ), RESULTS_PLOT_ACROSS_RESULTS );
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+
+    curve_id = AddResultsCurve( plot_id )
+
+    assert len( GetResultsCurveIDs( plot_id ) ) == 2, "AddResultsCurve"
+
+    # Plot the newest run only, one point per Result.
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), 1.0 )
+    SetParmVal( FindParm( curve_id, "Mode", "ResultsCurve" ), RESULTS_PLOT_ACROSS_RESULTS )
+    \endcode
+    \endPythonOnly
+    \sa DeleteResultsCurve, GetResultsCurveIDs, SetResultsCurveSources
+    \param [in] plot_id string Results plot ID
+    \return string ID of the new curve
+*/
+
+extern std::string AddResultsCurve( const std::string & plot_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Delete a curve from its Results plot.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    DeleteResultsCurve( curve_id );
+
+    if ( GetResultsCurveIDs( plot_id ).size() != 0 )          { Print( "ERROR: DeleteResultsCurve" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    DeleteResultsCurve( curve_id )
+
+    assert len( GetResultsCurveIDs( plot_id ) ) == 0, "DeleteResultsCurve"
+    \endcode
+    \endPythonOnly
+    \sa AddResultsCurve
+    \param [in] curve_id string Results curve ID
+*/
+
+extern void DeleteResultsCurve( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the IDs of a Results plot's curves, in order.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = AddResultsCurve( plot_id );
+
+    array < string > @curve_ids = GetResultsCurveIDs( plot_id );
+
+    if ( curve_ids.size() != 2 || curve_ids[1] != curve_id )  { Print( "ERROR: GetResultsCurveIDs" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = AddResultsCurve( plot_id )
+
+    curve_ids = GetResultsCurveIDs( plot_id )
+
+    assert len( curve_ids ) == 2 and curve_ids[1] == curve_id, "GetResultsCurveIDs"
+    \endcode
+    \endPythonOnly
+    \sa AddResultsCurve
+    \param [in] plot_id string Results plot ID
+    \return vector\<string\> Results curve IDs
+*/
+
+extern std::vector < std::string > GetResultsCurveIDs( const std::string & plot_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Set the kinds of Result a curve plots.  A kind is a Results name, such as "Test_Results", and a case name, which
+    is empty for Results that carry no Case_Name.  The curve plots the Results of those kinds that exist when it is
+    drawn, so it can name kinds that have not been made yet.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results" };
+    array < string > case_names = { "" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    if ( GetResultsCurveSourceNames( curve_id ).size() != 1 )  { Print( "ERROR: SetResultsCurveSources" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results" ], [ "" ] )
+
+    assert list( GetResultsCurveSourceNames( curve_id ) ) == [ "Test_Results" ], "SetResultsCurveSources"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsCurveSourceNames, GetResultsCurveSourceCaseNames, GetResultsCurveResultIDs
+    \param [in] curve_id string Results curve ID
+    \param [in] names vector\<string\> Results name of each kind
+    \param [in] case_names vector\<string\> Case name of each kind, empty for none; as many as names
+*/
+
+extern void SetResultsCurveSources( const std::string & curve_id, const std::vector < std::string > & names, const std::vector < std::string > & case_names );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the Results names of the kinds of Result a curve plots.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results", "Other_Results" };
+    array < string > case_names = { "", "Case A" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    array < string > @got = GetResultsCurveSourceNames( curve_id );
+
+    if ( got.size() != 2 || got[1] != "Other_Results" )      { Print( "ERROR: GetResultsCurveSourceNames" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results", "Other_Results" ], [ "", "Case A" ] )
+
+    assert list( GetResultsCurveSourceNames( curve_id ) ) == [ "Test_Results", "Other_Results" ], "GetResultsCurveSourceNames"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveSources, GetResultsCurveSourceCaseNames
+    \param [in] curve_id string Results curve ID
+    \return vector\<string\> Results name of each kind
+*/
+
+extern std::vector < std::string > GetResultsCurveSourceNames( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the case names of the kinds of Result a curve plots, empty for a kind with no case name.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results", "Other_Results" };
+    array < string > case_names = { "", "Case A" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    array < string > @got = GetResultsCurveSourceCaseNames( curve_id );
+
+    if ( got.size() != 2 || got[0] != "" || got[1] != "Case A" )  { Print( "ERROR: GetResultsCurveSourceCaseNames" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results", "Other_Results" ], [ "", "Case A" ] )
+
+    assert list( GetResultsCurveSourceCaseNames( curve_id ) ) == [ "", "Case A" ], "GetResultsCurveSourceCaseNames"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveSources, GetResultsCurveSourceNames
+    \param [in] curve_id string Results curve ID
+    \return vector\<string\> Case name of each kind
+*/
+
+extern std::vector < std::string > GetResultsCurveSourceCaseNames( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Set the variable a curve plots on the X axis, by its label from GetResultsPlotVarLabels.  An empty label plots
+    against the point index, or against the Results' order when the curve plots across Results.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    SetResultsCurveXVar( curve_id, "Test_Double" );
+
+    if ( GetResultsCurveXVar( curve_id ) != "Test_Double" )   { Print( "ERROR: SetResultsCurveXVar" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveXVar( curve_id, "Test_Double" )
+
+    assert GetResultsCurveXVar( curve_id ) == "Test_Double", "SetResultsCurveXVar"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsCurveXVar, SetResultsCurveYVars, GetResultsPlotVarLabels
+    \param [in] curve_id string Results curve ID
+    \param [in] label string Variable label, empty for the point index or Results order
+*/
+
+extern void SetResultsCurveXVar( const std::string & curve_id, const std::string & label );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the label of the variable a curve plots on the X axis.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    if ( GetResultsCurveXVar( curve_id ) != "" )              { Print( "ERROR: GetResultsCurveXVar of a new curve" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    assert GetResultsCurveXVar( curve_id ) == "", "GetResultsCurveXVar of a new curve"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveXVar
+    \param [in] curve_id string Results curve ID
+    \return string Variable label, empty for the point index or Results order
+*/
+
+extern std::string GetResultsCurveXVar( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Set the variables a curve plots on the Y axis, by their labels from GetResultsPlotVarLabels.  Each makes its own
+    series.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > labels = { "Test_Vec3d.x", "Test_Vec3d.y" };
+    SetResultsCurveYVars( curve_id, labels );
+
+    if ( GetResultsCurveYVars( curve_id ).size() != 2 )       { Print( "ERROR: SetResultsCurveYVars" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveYVars( curve_id, [ "Test_Vec3d.x", "Test_Vec3d.y" ] )
+
+    assert len( GetResultsCurveYVars( curve_id ) ) == 2, "SetResultsCurveYVars"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsCurveYVars, SetResultsCurveXVar, GetResultsPlotVarLabels
+    \param [in] curve_id string Results curve ID
+    \param [in] labels vector\<string\> Variable labels
+*/
+
+extern void SetResultsCurveYVars( const std::string & curve_id, const std::vector < std::string > & labels );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the labels of the variables a curve plots on the Y axis.
+    \forcpponly
+    \code{.cpp}
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > labels = { "Test_Double_Vec" };
+    SetResultsCurveYVars( curve_id, labels );
+
+    array < string > @got = GetResultsCurveYVars( curve_id );
+
+    if ( got.size() != 1 || got[0] != "Test_Double_Vec" )    { Print( "ERROR: GetResultsCurveYVars" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveYVars( curve_id, [ "Test_Double_Vec" ] )
+
+    assert list( GetResultsCurveYVars( curve_id ) ) == [ "Test_Double_Vec" ], "GetResultsCurveYVars"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveYVars
+    \param [in] curve_id string Results curve ID
+    \return vector\<string\> Variable labels
+*/
+
+extern std::vector < std::string > GetResultsCurveYVars( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the IDs of the Results a curve plots now: the runs its Run Parm picks of each of its kinds of Result,
+    oldest first.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();     // Two runs of Test_Results
+
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results" };
+    array < string > case_names = { "" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    // Every run.
+    if ( GetResultsCurveResultIDs( curve_id ).size() != 2 )   { Print( "ERROR: GetResultsCurveResultIDs every run" ); __failure++; }
+
+    // The newest run.
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), 1.0 );
+
+    array < string > @ids = GetResultsCurveResultIDs( curve_id );
+
+    if ( ids.size() != 1 || ids[0] != FindLatestResultsID( "Test_Results" ) )  { Print( "ERROR: GetResultsCurveResultIDs newest run" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()      # Two runs of Test_Results
+
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results" ], [ "" ] )
+
+    # Every run.
+    assert len( GetResultsCurveResultIDs( curve_id ) ) == 2, "GetResultsCurveResultIDs every run"
+
+    # The newest run.
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), 1.0 )
+
+    ids = GetResultsCurveResultIDs( curve_id )
+
+    assert list( ids ) == [ FindLatestResultsID( "Test_Results" ) ], "GetResultsCurveResultIDs newest run"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveSources
+    \param [in] curve_id string Results curve ID
+    \return vector\<string\> Results IDs
+*/
+
+extern std::vector < std::string > GetResultsCurveResultIDs( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Choose the Results a curve plots when its Run Parm is RESULTS_RUN_CHOSEN.  Of its kinds of Result, the curve
+    leaves out those not chosen; Results made later are plotted until they are left out too.  The choice is not
+    saved with the model, as Results are not.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();     // Two runs of Test_Results
+
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results" };
+    array < string > case_names = { "" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    // Plot the older run alone.
+    string oldest = GetResultsCurveResultIDs( curve_id )[0];
+    array < string > chosen = { oldest };
+
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), RESULTS_RUN_CHOSEN );
+    SetResultsCurveChosenIDs( curve_id, chosen );
+
+    array < string > @ids = GetResultsCurveResultIDs( curve_id );
+
+    if ( ids.size() != 1 || ids[0] != oldest )                  { Print( "ERROR: SetResultsCurveChosenIDs" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()      # Two runs of Test_Results
+
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results" ], [ "" ] )
+
+    # Plot the older run alone.
+    oldest = GetResultsCurveResultIDs( curve_id )[0]
+
+    SetParmVal( FindParm( curve_id, "Run", "ResultsCurve" ), RESULTS_RUN_CHOSEN )
+    SetResultsCurveChosenIDs( curve_id, [ oldest ] )
+
+    assert list( GetResultsCurveResultIDs( curve_id ) ) == [ oldest ], "SetResultsCurveChosenIDs"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsCurveChosenIDs, GetResultsCurveResultIDs, RESULTS_PLOT_RUN
+    \param [in] curve_id string Results curve ID
+    \param [in] results_ids vector\<string\> IDs of the Results to plot
+*/
+
+extern void SetResultsCurveChosenIDs( const std::string & curve_id, const std::vector < std::string > & results_ids );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the IDs of the Results of a curve's kinds that it plots when its Run Parm is RESULTS_RUN_CHOSEN.  Until
+    some are left out with SetResultsCurveChosenIDs, every one is chosen.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();
+
+    string plot_id = AddResultsPlot();
+    string curve_id = GetResultsCurveIDs( plot_id )[0];
+
+    array < string > names = { "Test_Results" };
+    array < string > case_names = { "" };
+    SetResultsCurveSources( curve_id, names, case_names );
+
+    if ( GetResultsCurveChosenIDs( curve_id ).size() != 2 )    { Print( "ERROR: GetResultsCurveChosenIDs of a new curve" ); __failure++; }
+
+    array < string > chosen = { FindLatestResultsID( "Test_Results" ) };
+    SetResultsCurveChosenIDs( curve_id, chosen );
+
+    if ( GetResultsCurveChosenIDs( curve_id ).size() != 1 )    { Print( "ERROR: GetResultsCurveChosenIDs" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()
+
+    plot_id = AddResultsPlot()
+    curve_id = GetResultsCurveIDs( plot_id )[0]
+
+    SetResultsCurveSources( curve_id, [ "Test_Results" ], [ "" ] )
+
+    assert len( GetResultsCurveChosenIDs( curve_id ) ) == 2, "GetResultsCurveChosenIDs of a new curve"
+
+    SetResultsCurveChosenIDs( curve_id, [ FindLatestResultsID( "Test_Results" ) ] )
+
+    assert len( GetResultsCurveChosenIDs( curve_id ) ) == 1, "GetResultsCurveChosenIDs"
+    \endcode
+    \endPythonOnly
+    \sa SetResultsCurveChosenIDs
+    \param [in] curve_id string Results curve ID
+    \return vector\<string\> IDs of the chosen Results
+*/
+
+extern std::vector < std::string > GetResultsCurveChosenIDs( const std::string & curve_id );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the labels of the variables in a Result that a curve can plot.  A numeric vector is labeled with its data
+    name, followed by #1, #2, ... for a second or later entry of the same name.  A vec3d vector gives .x, .y and .z
+    components and its magnitude, |name|; a matrix gives its columns, name[:,j], or its rows, name[i,:].
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();
+
+    array < string > @labels = GetResultsPlotVarLabels( FindLatestResultsID( "Test_Results" ) );
+
+    if ( labels.find( "Test_Double_Vec" ) < 0 )               { Print( "ERROR: GetResultsPlotVarLabels vector" ); __failure++; }
+    if ( labels.find( "Test_Int#1" ) < 0 )                    { Print( "ERROR: GetResultsPlotVarLabels second entry" ); __failure++; }
+    if ( labels.find( "|Test_Vec3d|" ) < 0 )                  { Print( "ERROR: GetResultsPlotVarLabels magnitude" ); __failure++; }
+
+    // Strings are not plotted.
+    if ( labels.find( "Test_String" ) >= 0 )                  { Print( "ERROR: GetResultsPlotVarLabels string" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()
+
+    labels = GetResultsPlotVarLabels( FindLatestResultsID( "Test_Results" ) )
+
+    assert "Test_Double_Vec" in labels, "GetResultsPlotVarLabels vector"
+    assert "Test_Int#1" in labels, "GetResultsPlotVarLabels second entry"
+    assert "|Test_Vec3d|" in labels, "GetResultsPlotVarLabels magnitude"
+
+    # Strings are not plotted.
+    assert "Test_String" not in labels, "GetResultsPlotVarLabels string"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsPlotVarData, SetResultsCurveXVar, SetResultsCurveYVars
+    \param [in] results_id string Results ID
+    \param [in] matrix_rows bool True to label a matrix's rows rather than its columns
+    \return vector\<string\> Variable labels
+*/
+
+extern std::vector < std::string > GetResultsPlotVarLabels( const std::string & results_id, bool matrix_rows = false );
+
+/*!
+    \ingroup ResultsPlot
+*/
+/*!
+    Get the values of a variable in a Result, as a curve plots them.
+    \forcpponly
+    \code{.cpp}
+    WriteTestResults();
+
+    string res_id = FindLatestResultsID( "Test_Results" );
+
+    array < double > @data = GetResultsPlotVarData( res_id, "Test_Double_Vec" );
+
+    // The newest run holds 0, 2, 4, 6, 8.
+    if ( data.size() != 5 || abs( data[4] - 8.0 ) > 1e-12 )  { Print( "ERROR: GetResultsPlotVarData" ); __failure++; }
+
+    array < double > @mag = GetResultsPlotVarData( res_id, "|Test_Vec3d|" );
+
+    // The newest run holds ( 1, 2, 4 ).
+    if ( mag.size() != 1 || abs( mag[0] * mag[0] - 21.0 ) > 1e-9 )  { Print( "ERROR: GetResultsPlotVarData magnitude" ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    WriteTestResults()
+
+    res_id = FindLatestResultsID( "Test_Results" )
+
+    data = GetResultsPlotVarData( res_id, "Test_Double_Vec" )
+
+    # The newest run holds 0, 2, 4, 6, 8.
+    assert len( data ) == 5 and abs( data[4] - 8.0 ) < 1e-12, "GetResultsPlotVarData"
+
+    mag = GetResultsPlotVarData( res_id, "|Test_Vec3d|" )
+
+    # The newest run holds ( 1, 2, 4 ).
+    assert len( mag ) == 1 and abs( mag[0] * mag[0] - 21.0 ) < 1e-9, "GetResultsPlotVarData magnitude"
+    \endcode
+    \endPythonOnly
+    \sa GetResultsPlotVarLabels
+    \param [in] results_id string Results ID
+    \param [in] label string Variable label
+    \param [in] matrix_rows bool True when the label names a matrix row rather than a column
+    \return vector\<double\> Values
+*/
+
+extern std::vector < double > GetResultsPlotVarData( const std::string & results_id, const std::string & label, bool matrix_rows = false );
 
 //======================== GUI Functions ================================//
 
@@ -11718,6 +12796,46 @@ extern void ScreenGrab( const std::string & fname, int w, int h, bool transparen
     \ingroup Visualization
 */
 /*!
+    Write the main window as a vector drawing, of every viewport of the layout, without the background,
+    in the file type given, SVG or PDF.  The file name is used as given; no extension is added.  A pixel of
+    the window is a point on the page, or with scaletopage the window is scaled, its aspect kept, to fit a
+    page of the width and height given, in millimeters, centimeters, meters or inches; without scaletopage
+    the page arguments are ignored.  With autocrop the page is cropped to what is drawn, at the same scale.
+    Textures and 3D backgrounds are left out.  The drawing reflects the model as of the last Update.  It
+    needs the GUI to be running, and does nothing otherwise.  Note, VSP_USE_FLTK must be defined
+    \forcpponly
+    \code{.cpp}
+    string fname = "test_vec_screen_grab.svg";
+
+    VectorScreenGrab( fname, VEC_SVG, true, true, 4.0, 3.0, LEN_IN ); // Write SVG drawing, 4x3 in page, cropped
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    fname = "test_vec_screen_grab.svg"
+
+    VectorScreenGrab( fname, VEC_SVG, True, True, 4.0, 3.0, LEN_IN ) # Write SVG drawing, 4x3 in page, cropped
+
+    \endcode
+    \endPythonOnly
+    \sa VEC_SCREENSHOT_TYPE, LEN_UNITS
+    \param [in] fname string Output file name
+    \param [in] filetype int File type enum (i.e. VEC_SVG)
+    \param [in] autocrop bool Crop the page to what is drawn flag
+    \param [in] scaletopage bool Scale the window to fit the page flag
+    \param [in] pagewidth double Page width
+    \param [in] pageheight double Page height
+    \param [in] pageunits int Page length unit enum, LEN_MM to LEN_IN (i.e. LEN_IN)
+*/
+
+extern void VectorScreenGrab( const std::string & fname, int filetype = VEC_SVG, bool autocrop = false,
+                              bool scaletopage = false, double pagewidth = 4.0, double pageheight = 3.0,
+                              int pageunits = LEN_IN );
+
+/*!
+    \ingroup Visualization
+*/
+/*!
     Toggle viewing the axis
     \forcpponly
     \code{.cpp}
@@ -12125,6 +13243,77 @@ extern int GetGeomDisplayType( const std::string &geom_id );
     \ingroup Visualization
 */
 /*!
+    Get the points of one surface of a Geom as its display type sets them.  In Bezier display these are the points of
+    its tessellation, patch by patch and row by row.  In the degen display types they are the points of the surface's
+    DegenGeom preview, row by row, from which the plate and camber displays are drawn too; a surface without a
+    preview, such as a propeller's disk, gives none.  The surfaces include the symmetric copies, numbered as for the
+    Geom's other surface queries.  The points reflect the last Update, which makes the tessellation of the display
+    type that is set.
+    \forcpponly
+    \code{.cpp}
+    string pid = AddGeom( "POD" );
+    Update();
+
+    // The tessellation spans the pod's length, in either display.
+    double len = GetParmVal( FindParm( pid, "Length", "Design" ) );
+
+    for ( int i = 0; i < 2; i++ )
+    {
+        if ( i == 1 )
+        {
+            SetGeomDisplayType( pid, DISPLAY_DEGEN_SURF );
+            Update();
+        }
+
+        array < vec3d > @pnts = GetGeomDisplayTessPnts( pid, 0 );
+
+        double xmin = 1e12;
+        double xmax = -1e12;
+        for ( int j = 0; j < int( pnts.size() ); j++ )
+        {
+            xmin = Min( xmin, pnts[j].x() );
+            xmax = Max( xmax, pnts[j].x() );
+        }
+
+        if ( pnts.size() == 0 || abs( xmax - xmin - len ) > 1e-9 )
+        {
+            Print( "ERROR: GetGeomDisplayTessPnts did not span the pod" );
+            __failure++;
+        }
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    pid = AddGeom( "POD" )
+    Update()
+
+    # The tessellation spans the pod's length, in either display.
+    length = GetParmVal( FindParm( pid, "Length", "Design" ) )
+
+    for display in ( DISPLAY_BEZIER, DISPLAY_DEGEN_SURF ):
+        SetGeomDisplayType( pid, display )
+        Update()
+
+        pnts = GetGeomDisplayTessPnts( pid, 0 )
+        xs = [ p.x() for p in pnts ]
+
+        assert len( xs ) > 0 and abs( max( xs ) - min( xs ) - length ) < 1e-9, "GetGeomDisplayTessPnts did not span the pod"
+
+    \endcode
+    \endPythonOnly
+    \sa DISPLAY_TYPE, SetGeomDisplayType, GetTotalNumSurfs
+    \param [in] geom_id string Geom ID
+    \param [in] surf_index int Index of the surface, from 0 to the total number of surfaces - 1
+    \return vector\<vec3d\> Points of the surface, or an empty vector on an error
+*/
+
+extern std::vector< vec3d > GetGeomDisplayTessPnts( const std::string &geom_id, int surf_index );
+
+/*!
+    \ingroup Visualization
+*/
+/*!
     Get the wireframe color of the specified geometry.  The color components are returned in the
     X, Y and Z members of the vector as red, green and blue over the range [0, 255].
     \forcpponly
@@ -12279,7 +13468,7 @@ extern void SetGeomMaterialName( const std::string &geom_id, const std::string &
     \code{.cpp}
     string pid = AddGeom( "POD" );
 
-    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 30, 0.4 );
+    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 0.4, 30 );
 
     SetGeomMaterialName( pid, "RedGlass" );
 
@@ -12303,7 +13492,7 @@ extern void SetGeomMaterialName( const std::string &geom_id, const std::string &
     }
 
     // Adding it again under the same name has to be rejected.
-    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 30, 0.4 );
+    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 0.4, 30 );
 
     if ( GetNumTotalErrors() == 0 )
     {
@@ -12322,7 +13511,7 @@ extern void SetGeomMaterialName( const std::string &geom_id, const std::string &
     \code{.py}
     pid = AddGeom( "POD" )
 
-    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 30, 0.4 )
+    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 0.4, 30 )
 
     SetGeomMaterialName( pid, "RedGlass" )
 
@@ -12333,7 +13522,7 @@ extern void SetGeomMaterialName( const std::string &geom_id, const std::string &
     # reached through the error manager singleton in Python.
     err_mgr = ErrorMgrSingleton.getInstance()
 
-    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 30, 0.4 )
+    AddMaterial( "RedGlass", vec3d( 44, 2, 2 ), vec3d( 156, 10, 10 ), vec3d( 185, 159, 159 ), vec3d( 44, 2, 2 ), 0.4, 30 )
 
     assert err_mgr.GetNumTotalErrors() > 0, "AddMaterial accepted a duplicate name"
 
@@ -12347,8 +13536,8 @@ extern void SetGeomMaterialName( const std::string &geom_id, const std::string &
     \param [in] diffuse vec3d Diffuse color RGB triple on scale [0, 255]
     \param [in] specular vec3d Specular color RGB triple on scale [0, 255]
     \param [in] emissive vec3d Emissive color RGB triple on scale [0, 255]
-    \param [in] shininess double Shininess exponent on scale [0, 127]
     \param [in] alpha double Transparency factor on scale [0, 1]
+    \param [in] shininess double Shininess exponent on scale [0, 127]
 */
 
 extern void AddMaterial( const std::string &name, const vec3d & ambient, const vec3d & diffuse, const vec3d & specular, const vec3d & emissive, const double & alpha, const double & shininess );
@@ -12782,6 +13971,50 @@ extern void HideScreen( int s );
 
 extern void ShowScreen( int s );
 
+/*!
+    \ingroup Visualization
+*/
+/*!
+    Show the GUI's screens as windows of their own or as windows inside the main window, for this session.  The
+    choice saved in Preferences is not changed.  Without the GUI this does nothing.
+    \forcpponly
+    \code{.cpp}
+    SetWindowMode( WINDOW_MODE_CAPTIVE );
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    SetWindowMode( WINDOW_MODE_CAPTIVE )
+    \endcode
+    \endPythonOnly
+    \sa WINDOW_MODE, GetWindowMode
+    \param [in] mode int WINDOW_MODE enum for how the screens are shown
+*/
+
+extern void SetWindowMode( int mode );
+
+/*!
+    \ingroup Visualization
+*/
+/*!
+    Get how the GUI's screens are shown: as windows of their own or as windows inside the main window.  Without the
+    GUI, WINDOW_MODE_FREE.
+    \forcpponly
+    \code{.cpp}
+    int mode = GetWindowMode();
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    mode = GetWindowMode()
+    \endcode
+    \endPythonOnly
+    \sa WINDOW_MODE, SetWindowMode
+    \return int WINDOW_MODE enum for how the screens are shown
+*/
+
+extern int GetWindowMode();
+
 
 //======================== Geom Functions ================================//
 /*!
@@ -13073,7 +14306,7 @@ extern void DeleteGeom( const std::string & geom_id, int clone_delete = CLONE_DE
     \endcode
     \endPythonOnly
     \sa FindGeomClones, CLONE_DELETE_TYPE
-    \param [in] del_vec vector<string> Vector of Geom IDs
+    \param [in] del_vec vector\<string\> Vector of Geom IDs
     \param [in] clone_delete int What becomes of each Clone of those Geoms (CLONE_DELETE_TYPE)
 */
 
@@ -13323,6 +14556,276 @@ extern std::vector<std::string> PasteGeomClipboard( const std::string & parent =
 */
 
 extern std::string ConvertFuselageToStack( const std::string & geom_id );
+
+/*!
+    \ingroup Geom
+*/
+/*!
+    Give an MDC_BOD, MDC_FIN, MDC_INLET or MDC_PROTUB one of its preset shapes, as the Set button beside its Preset
+    choice does: the shape's Design Parms, and an MDC_BOD's end caps, are set, and the component's placement is kept.
+    A fin set's or inlet's generic rocket shape is sized to the largest radius of the MDC_BOD it stands on as the
+    rocket's are to its body of radius 5, wherever along the body the component is; with no MDC_BOD under it, it takes
+    the rocket's own size.
+    A protuberance's preset other than the default sets its type and members, sized to its RBODY as they are to the
+    body they are for, and keeps its locations.  Call Update afterward.
+    \forcpponly
+    \code{.cpp}
+    string body_id = AddGeom( "MDC_BOD" );
+    SetMdcPreset( body_id, MDC_BOD_PRESET_GENERIC_ROCKET );
+    Update();
+
+    string fin_id = AddGeom( "MDC_FIN", body_id );
+    SetParmVal( fin_id, "X_Rel_Location", "XForm", 70.0 );
+    Update();
+
+    SetMdcPreset( fin_id, MDC_FIN_PRESET_GENERIC_ROCKET_STRAKES );
+    Update();
+
+    // On the rocket's own body the strakes are the rocket's: two panels, 90 chord at the root.
+    if ( GetParmVal( fin_id, "NPANEL", "Design" ) != 2.0 || abs( GetParmVal( fin_id, "CHORD_1", "Design" ) - 90.0 ) > 1e-3 )
+    {
+        Print( "ERROR: SetMdcPreset did not give the rocket's strakes" );
+        __failure++;
+    }
+
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    body_id = AddGeom( "MDC_BOD" )
+    SetMdcPreset( body_id, MDC_BOD_PRESET_GENERIC_ROCKET )
+    Update()
+
+    fin_id = AddGeom( "MDC_FIN", body_id )
+    SetParmVal( fin_id, "X_Rel_Location", "XForm", 70.0 )
+    Update()
+
+    SetMdcPreset( fin_id, MDC_FIN_PRESET_GENERIC_ROCKET_STRAKES )
+    Update()
+
+    # On the rocket's own body the strakes are the rocket's: two panels, 90 chord at the root.
+    assert GetParmVal( fin_id, "NPANEL", "Design" ) == 2.0, "SetMdcPreset did not give the rocket's strakes"
+    assert abs( GetParmVal( fin_id, "CHORD_1", "Design" ) - 90.0 ) < 1e-3, "SetMdcPreset did not size the strakes"
+
+    \endcode
+    \endPythonOnly
+    \sa MDC_BOD_PRESET, MDC_FIN_PRESET, MDC_INLET_PRESET, MDC_PROTUB_PRESET
+    \param [in] geom_id string MDC_BOD, MDC_FIN, MDC_INLET or MDC_PROTUB Geom ID
+    \param [in] preset int Preset enum of the component's type (i.e. MDC_FIN_PRESET_GENERIC_ROCKET_FINS)
+*/
+
+extern void SetMdcPreset( const std::string & geom_id, int preset );
+
+/*!
+    \ingroup Geom
+*/
+/*!
+    Make a Stack of the same shape as an MDC_BOD.  The Stack is skinned through a copy of each of the MDC_BOD's cross
+    sections, each placed where the MDC_BOD put it and raised by the body's camber there, with the same tangent
+    conditions; and its nose is the MDC_BOD's nose, sheared by the camber across it.  The Stack takes the MDC_BOD's
+    placement, so its surface is the MDC_BOD's wherever the MDC_BOD is.  Nothing is kept of the MDC_BOD's IDs.
+
+    Where replace_flag is true the Stack goes in the MDC_BOD's place in the model, under its name, with its children,
+    subsurfaces, structures, mesh sources, textures and attributes, and the MDC_BOD is deleted.  Where replace_flag
+    is false the Stack is added beside the MDC_BOD, which is left as it was.
+
+    The Stack is the MDC_BOD's surface to within roundoff wherever the MDC_BOD's surface between its cross sections is
+    determined by them alone.  Where the MDC_BOD is cambered across an ogive aft body the camber lifts each point of
+    that surface, where the Stack can lift only its cross sections, so the Stack is a little off; CompareGeomSurfaces
+    measures how close it is.
+
+    The Stack's tangent conditions are tilted by the camber's slope to match, which is exact at the four sides of each
+    cross section and leaves a few thousandths of the body's size between them.
+    \forcpponly
+    \code{.cpp}
+    //==== An MDC_BOD with an aft body and a cambered nose ====//
+    string mid = AddGeom( "MDC_BOD" );
+    SetParmVal( FindParm( mid, "LAFT", "Design" ), 2.0 );
+    SetParmVal( FindParm( mid, "DAFT", "Design" ), 0.6 );
+    SetParmVal( FindParm( mid, "ZTIP", "Design" ), 0.1 );
+    SetParmVal( FindParm( mid, "ZCENTR", "Design" ), 0.2 );
+
+    Update();
+
+    vec3d before = CompPnt01( mid, 0, 0.3, 0.2 );
+
+    //==== Add a Stack beside it ====//
+    string sid = ConvertMdcBodToStack( mid, false );
+
+    if ( GetErrorLastCallFlag() )               { Print( "---> Error: API ConvertMdcBodToStack reported an error " ); __failure++; }
+
+    Update();
+
+    if ( GetGeomTypeName( sid ) != "Stack" )    { Print( "---> Error: API ConvertMdcBodToStack did not make a Stack " ); __failure++; }
+
+    if ( sid == mid )                           { Print( "---> Error: API ConvertMdcBodToStack did not add a Geom " ); __failure++; }
+
+    //==== It is the same surface ====//
+    if ( CompareGeomSurfaces( mid, sid ) > 1e-9 )                    { Print( "---> Error: API ConvertMdcBodToStack made a different surface " ); __failure++; }
+
+    //==== Replace the MDC_BOD with a Stack ====//
+    string rid = ConvertMdcBodToStack( mid, true );
+
+    if ( GetErrorLastCallFlag() )               { Print( "---> Error: API ConvertMdcBodToStack reported an error replacing " ); __failure++; }
+
+    Update();
+
+    if ( dist( before, CompPnt01( rid, 0, 0.3, 0.2 ) ) > 1e-9 )      { Print( "---> Error: API ConvertMdcBodToStack moved the surface " ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    #==== An MDC_BOD with an aft body and a cambered nose ====#
+    mid = AddGeom( "MDC_BOD" )
+    SetParmVal( FindParm( mid, "LAFT", "Design" ), 2.0 )
+    SetParmVal( FindParm( mid, "DAFT", "Design" ), 0.6 )
+    SetParmVal( FindParm( mid, "ZTIP", "Design" ), 0.1 )
+    SetParmVal( FindParm( mid, "ZCENTR", "Design" ), 0.2 )
+
+    Update()
+
+    before = CompPnt01( mid, 0, 0.3, 0.2 )
+
+    #==== Add a Stack beside it ====#
+    sid = ConvertMdcBodToStack( mid, False )
+
+    assert not ErrorMgrSingleton.getInstance().GetErrorLastCallFlag(), "---> Error: API ConvertMdcBodToStack reported an error"
+
+    Update()
+
+    assert GetGeomTypeName( sid ) == "Stack", "---> Error: API ConvertMdcBodToStack did not make a Stack"
+
+    assert sid != mid, "---> Error: API ConvertMdcBodToStack did not add a Geom"
+
+    #==== It is the same surface ====#
+    assert CompareGeomSurfaces( mid, sid ) < 1e-9, "---> Error: API ConvertMdcBodToStack made a different surface"
+
+    #==== Replace the MDC_BOD with a Stack ====#
+    rid = ConvertMdcBodToStack( mid, True )
+
+    assert not ErrorMgrSingleton.getInstance().GetErrorLastCallFlag(), "---> Error: API ConvertMdcBodToStack reported an error replacing"
+
+    Update()
+
+    assert dist( before, CompPnt01( rid, 0, 0.3, 0.2 ) ) < 1e-9, "---> Error: API ConvertMdcBodToStack moved the surface"
+
+    \endcode
+    \endPythonOnly
+    \param [in] geom_id string MDC_BOD Geom ID
+    \param [in] replace_flag bool True to replace the MDC_BOD with the Stack, false to add the Stack beside it
+    \return string ID of the Stack, or an empty string if it could not be made
+*/
+
+extern std::string ConvertMdcBodToStack( const std::string & geom_id, bool replace_flag );
+
+/*!
+    \ingroup Geom
+*/
+/*!
+    Make a Wing of the same surfaces as an MDC_FIN, with Clones of it for the surfaces beyond the first.  A fin set's
+    panels are rolled about the axis to their PHIF and turned about their roots by their GAM.  The first panel is a
+    Wing, rolled to where the panel is.  Each surface after it, a panel or a copy of one that the fin set's symmetry
+    makes, is a Clone of that Wing, placed where the surface is and flipped where it is a reflection or where its
+    section, if it is not symmetric top to bottom, is reflected rather than rotated from the first panel's.  A Wing's
+    chords, spans and sweeps are the fin set's stations', and each section's airfoil is the fin set's, so the
+    sections are placed as the panel's are, and its control surfaces are the MDC_FIN's flaps.  A Wing's surface runs around its sections the other way from a fin set's, so a point at W on a
+    panel is at 1 - W on the Wing.  Nothing is kept of the MDC_FIN's IDs.
+
+    Where replace_flag is true the Wing and its Clones go in the MDC_FIN's place in the model, under its name, and the
+    MDC_FIN is deleted; its children, structures, mesh sources, textures and attributes go to the Wing, except for
+    those on a surface the Wing does not have.  Where replace_flag is false they are added beside the MDC_FIN, which is
+    left as it was.
+
+    The surfaces are the MDC_FIN's to within roundoff for every fin set a Wing can place.  A Wing's sweep stops at 89
+    degrees and a zero root chord is not a Wing's, so a fin set with either is a little off; CompareGeomSurfaces
+    measures how close it is.
+    \forcpponly
+    \code{.cpp}
+    //==== A fin set of four panels, swept and tapered, with a flap ====//
+    string fid = AddGeom( "MDC_FIN" );
+    SetParmVal( FindParm( fid, "SWEEP_1", "Design" ), 20.0 );
+    SetParmVal( FindParm( fid, "CFOC_1", "Design" ), 0.3 );
+    SetParmVal( FindParm( fid, "CFOC_2", "Design" ), 0.3 );
+
+    Update();
+
+    vec3d before = CompPnt01( fid, 0, 0.3, 0.2 );
+
+    //==== Add Wings beside it ====//
+    array<string>@ wid = ConvertMdcFinToWing( fid, false );
+
+    if ( GetErrorLastCallFlag() )               { Print( "---> Error: API ConvertMdcFinToWing reported an error " ); __failure++; }
+
+    Update();
+
+    if ( wid.length() != 4 )                    { Print( "---> Error: API ConvertMdcFinToWing did not make a Geom for each panel " ); __failure++; }
+
+    if ( GetGeomTypeName( wid[0] ) != "Wing" )  { Print( "---> Error: API ConvertMdcFinToWing did not make a Wing " ); __failure++; }
+
+    if ( GetGeomTypeName( wid[1] ) != "Clone" ) { Print( "---> Error: API ConvertMdcFinToWing did not make a Clone of the Wing " ); __failure++; }
+
+    //==== The first panel is the Wing's first surface, with W reversed ====//
+    if ( dist( before, CompPnt01( wid[0], 0, 0.3, 0.8 ) ) > 1e-9 )   { Print( "---> Error: API ConvertMdcFinToWing made a different surface " ); __failure++; }
+
+    if ( GetNumSubSurf( wid[0] ) != 1 )         { Print( "---> Error: API ConvertMdcFinToWing did not carry the flap " ); __failure++; }
+
+    //==== Replace the MDC_FIN with a Wing ====//
+    array<string>@ rid = ConvertMdcFinToWing( fid, true );
+
+    if ( GetErrorLastCallFlag() )               { Print( "---> Error: API ConvertMdcFinToWing reported an error replacing " ); __failure++; }
+
+    Update();
+
+    if ( dist( before, CompPnt01( rid[0], 0, 0.3, 0.8 ) ) > 1e-9 )   { Print( "---> Error: API ConvertMdcFinToWing moved the surface " ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    #==== A fin set of four panels, swept and tapered, with a flap ====#
+    fid = AddGeom( "MDC_FIN" )
+    SetParmVal( FindParm( fid, "SWEEP_1", "Design" ), 20.0 )
+    SetParmVal( FindParm( fid, "CFOC_1", "Design" ), 0.3 )
+    SetParmVal( FindParm( fid, "CFOC_2", "Design" ), 0.3 )
+
+    Update()
+
+    before = CompPnt01( fid, 0, 0.3, 0.2 )
+
+    #==== Add Wings beside it ====#
+    wid = ConvertMdcFinToWing( fid, False )
+
+    assert not ErrorMgrSingleton.getInstance().GetErrorLastCallFlag(), "---> Error: API ConvertMdcFinToWing reported an error"
+
+    Update()
+
+    assert len( wid ) == 4, "---> Error: API ConvertMdcFinToWing did not make a Geom for each panel"
+
+    assert GetGeomTypeName( wid[0] ) == "Wing", "---> Error: API ConvertMdcFinToWing did not make a Wing"
+
+    assert GetGeomTypeName( wid[1] ) == "Clone", "---> Error: API ConvertMdcFinToWing did not make a Clone of the Wing"
+
+    #==== The first panel is the Wing's first surface, with W reversed ====#
+    assert dist( before, CompPnt01( wid[0], 0, 0.3, 0.8 ) ) < 1e-9, "---> Error: API ConvertMdcFinToWing made a different surface"
+
+    assert GetNumSubSurf( wid[0] ) == 1, "---> Error: API ConvertMdcFinToWing did not carry the flap"
+
+    #==== Replace the MDC_FIN with a Wing ====#
+    rid = ConvertMdcFinToWing( fid, True )
+
+    assert not ErrorMgrSingleton.getInstance().GetErrorLastCallFlag(), "---> Error: API ConvertMdcFinToWing reported an error replacing"
+
+    Update()
+
+    assert dist( before, CompPnt01( rid[0], 0, 0.3, 0.8 ) ) < 1e-9, "---> Error: API ConvertMdcFinToWing moved the surface"
+
+    \endcode
+    \endPythonOnly
+    \param [in] geom_id string MDC_FIN Geom ID
+    \param [in] replace_flag bool True to replace the MDC_FIN with the Wing and Clones, false to add them beside it
+    \return array<string> ID of the Wing, followed by the IDs of its Clones, or empty if they could not be made
+*/
+
+extern std::vector< std::string > ConvertMdcFinToWing( const std::string & geom_id, bool replace_flag );
 
 /*!
     \ingroup Geom
@@ -13967,9 +15470,9 @@ extern std::string GetGeomCloneOriginal( const std::string & clone_id );
     \endcode
     \endPythonOnly
     \sa SetGeomCloneOriginal, SetGeomCloneNameSuffix
-    \param [in] geom_id_vec vector<string> Vector of Geom IDs to clone
+    \param [in] geom_id_vec vector\<string\> Vector of Geom IDs to clone
     \param [in] name_suffix string Suffix automatic naming appends to each original's name
-    \return vector<string> Vector of the new Clone Geom IDs
+    \return vector\<string\> Vector of the new Clone Geom IDs
 */
 
 extern std::vector< std::string > CloneGeomVec( const std::vector< std::string > & geom_id_vec, const std::string & name_suffix = "_Clone" );
@@ -14323,8 +15826,8 @@ extern std::string ReplaceCloneGeom( const std::string & clone_id );
     \endcode
     \endPythonOnly
     \sa DeleteGeom, DeleteGeomVec, CutGeomToClipboard, CLONE_DELETE_TYPE
-    \param [in] geom_id_vec vector<string> Vector of Geom IDs
-    \return vector<string> IDs of the Clones of those Geoms that are not among them
+    \param [in] geom_id_vec vector\<string\> Vector of Geom IDs
+    \return vector\<string\> IDs of the Clones of those Geoms that are not among them
 */
 
 extern std::vector< std::string > FindGeomClones( const std::vector< std::string > & geom_id_vec );
@@ -14726,7 +16229,7 @@ extern void RemoveGeomTexture( const std::string & geom_id, const std::string & 
     \endPythonOnly
     \sa AttachGeomTexture, RemoveGeomTexture
     \param [in] geom_id string Geom ID
-    \return vector<string> Vector of texture ParmContainer IDs
+    \return vector\<string\> Vector of texture ParmContainer IDs
 */
 
 extern std::vector < std::string > GetGeomTextureIDVec( const std::string & geom_id );
@@ -15394,7 +16897,11 @@ extern vec3d GetGeomBBoxMin( const std::string& geom_id, int main_surf_ind = 0, 
     \code{.cpp}
     string wid = AddGeom( "WING", "" );                             // Add Wing
 
-    // Note: Parm Group for SubSurfaces in the form: "SS_" + type + "_" + count (initialized at 1)
+    // Note: through the Geom's ID, SubSurface Parm groups are numbered from 1.  The groups every type has --
+    // "SubSurface", "ParasiteDragProps" and "FeaSubSurface" -- take the subsurface's place among the Geom's
+    // subsurfaces; an SS_LINE's own Parms are in "SubSurface".  A type's own group, "SS_" + type, takes its count
+    // among that type, and SS_INTERSECT's "SS_XsecCurve" is counted with SS_XSEC_CURVE's.  The groups of their
+    // curves take that SS_XsecCurve number with an "SS_" prefix: "SS_XSecCurve_1", "SS_Close_1" and the rest.
     string ss_line_id = AddSubSurf( wid, SS_LINE );                      // Add Sub Surface Line
 
     SetParmVal( wid, "Const_Line_Value", "SubSurface_1", 0.4 );     // Change Location
@@ -15410,7 +16917,11 @@ extern vec3d GetGeomBBoxMin( const std::string& geom_id, int main_surf_ind = 0, 
     \code{.py}
     wid = AddGeom( "WING", "" )                             # Add Wing
 
-    # Note: Parm Group for SubSurfaces in the form: "SS_" + type + "_" + count (initialized at 1)
+    # Note: through the Geom's ID, SubSurface Parm groups are numbered from 1.  The groups every type has --
+    # "SubSurface", "ParasiteDragProps" and "FeaSubSurface" -- take the subsurface's place among the Geom's
+    # subsurfaces; an SS_LINE's own Parms are in "SubSurface".  A type's own group, "SS_" + type, takes its count
+    # among that type, and SS_INTERSECT's "SS_XsecCurve" is counted with SS_XSEC_CURVE's.  The groups of their
+    # curves take that SS_XsecCurve number with an "SS_" prefix: "SS_XSecCurve_1", "SS_Close_1" and the rest.
     ss_line_id = AddSubSurf( wid, SS_LINE )                      # Add Sub Surface Line
 
     SetParmVal( wid, "Const_Line_Value", "SubSurface_1", 0.4 )     # Change Location
@@ -19091,7 +20602,7 @@ extern std::string GetFeaSubSurfName( const std::string & subsurf_id );
     //==== Add LineArray ====//
     string line_array_id = AddFeaSubSurf( pod_id, struct_ind, SS_LINE_ARRAY );
 
-    SetParmVal( FindParm( line_array_id, "ConstLineType", "SS_LineArray" ), 1 ); // Constant W
+    SetParmVal( FindParm( line_array_id, "ConstLineType", "SS_LineArray" ), CONST_W );
 
     SetParmVal( FindParm( line_array_id, "Spacing", "SS_LineArray" ), 0.25 );
 
@@ -19113,7 +20624,7 @@ extern std::string GetFeaSubSurfName( const std::string & subsurf_id );
     #==== Add LineArray ====//
     line_array_id = AddFeaSubSurf( pod_id, struct_ind, SS_LINE_ARRAY )
 
-    SetParmVal( FindParm( line_array_id, "ConstLineType", "SS_LineArray" ), 1 ) # Constant W
+    SetParmVal( FindParm( line_array_id, "ConstLineType", "SS_LineArray" ), CONST_W )
 
     SetParmVal( FindParm( line_array_id, "Spacing", "SS_LineArray" ), 0.25 )
 
@@ -23073,7 +24584,7 @@ extern std::string GetFeaLayerMaterialID( const std::string & layer_id );
     \endcode
     \endPythonOnly
     \sa AddFeaMaterial
-    \return vector<string> FEA material IDs
+    \return vector\<string\> FEA material IDs
 */
 
 extern std::vector < std::string > GetFeaMaterialIDVec();
@@ -24541,7 +26052,11 @@ extern void CutXSecByID( const std::string & xsec_id );
     \ingroup XSec
 */
 /*!
-    Copy a cross-section from the specified geometry and maintain it in memory
+    Copy a cross-section from the specified geometry and maintain it in memory.  The whole section is copied: its
+    curve and the section's own Parms.  A wing section carries its planform -- span, chords, sweep, twist and
+    dihedral -- so the spacing to the next airfoil travels with it.  A Fuselage, Stack or Propeller section carries
+    its curve, tessellation, clustering and skinning; PasteXSec keeps the place of the section pasted over.
+    Copying replaces the XSecCurve clipboard; CopyXSecCurve copies the curve alone.
     \forcpponly
     \code{.cpp}
     // Add Stack
@@ -24682,6 +26197,9 @@ extern void CopyXSecByID( const std::string & xsec_id );
 */
 /*!
     Paste the cross-section currently held in memory to the specified geometry.  Refused on a Clone; change the Geom it copies.
+    A Fuselage section keeps its location, a Stack section its steps, turns, spin and V Align, and a Propeller
+    section its radius.  Pasted into a Geom of another type, or with only a curve on the clipboard, the curve alone
+    is pasted, as PasteXSecCurve does.
     \forcpponly
     \code{.cpp}
     // Add Stack
@@ -25046,92 +26564,11 @@ extern std::string SplitWingXSecByID( const std::string & xsec_id );
     \ingroup Geom
 */
 /*!
-    Set the driver group for a wing section or a XSecCurve. Care has to be taken when setting these driver groups to ensure a valid combination.
-    \forcpponly
-    \code{.cpp}
-    //==== Add Wing Geometry and Set Parms ====//
-    string wing_id = AddGeom( "WING", "" );
-
-    //==== Set Wing Section Controls ====//
-    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
-
-    Update();
-
-    //==== Set Parms ====//
-    SetParmVal( wing_id, "Root_Chord", "XSec_1", 2 );
-    SetParmVal( wing_id, "Tip_Chord", "XSec_1", 1 );
-
-    Update();
-
-    // The three chosen drivers are the values that hold; span is now solved for
-    // from the aspect ratio and the two chords.
-    double ar = GetParmVal( wing_id, "Aspect", "XSec_1" );
-    double span = GetParmVal( wing_id, "Span", "XSec_1" );
-
-    if ( !closeTo( GetParmVal( wing_id, "Root_Chord", "XSec_1" ), 2.0, 1e-6 ) ||
-         !closeTo( GetParmVal( wing_id, "Tip_Chord", "XSec_1" ), 1.0, 1e-6 ) )
-    {
-        Print( "ERROR: the driving Parms did not hold their values" );
-        __failure++;
-    }
-
-    // A section of this planform has area span * ( root + tip ) / 2, and aspect
-    // ratio span * span / area.
-    double area = span * ( 2.0 + 1.0 ) * 0.5;
-
-    if ( !closeTo( ar, span * span / area, 1e-6 ) )
-    {
-        Print( "ERROR: SetDriverGroup left the section inconsistent" );
-        __failure++;
-    }
-    \endcode
-    \endforcpponly
-    \beginPythonOnly
-    \code{.py}
-    #==== Add Wing Geometry and Set Parms ====//
-    wing_id = AddGeom( "WING", "" )
-
-    #==== Set Wing Section Controls ====//
-    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER )
-
-    Update()
-
-    #==== Set Parms ====//
-    SetParmVal( wing_id, "Root_Chord", "XSec_1", 2 )
-    SetParmVal( wing_id, "Tip_Chord", "XSec_1", 1 )
-
-    Update()
-
-    # The three chosen drivers are the values that hold; span is now solved for
-    # from the aspect ratio and the two chords.
-    ar = GetParmVal( wing_id, "Aspect", "XSec_1" )
-    span = GetParmVal( wing_id, "Span", "XSec_1" )
-
-    assert abs( GetParmVal( wing_id, "Root_Chord", "XSec_1" ) - 2.0 ) < 1e-6, "the driving Parms did not hold their values"
-    assert abs( GetParmVal( wing_id, "Tip_Chord", "XSec_1" ) - 1.0 ) < 1e-6, "the driving Parms did not hold their values"
-
-    # A section of this planform has area span * ( root + tip ) / 2, and aspect
-    # ratio span * span / area.
-    area = span * ( 2.0 + 1.0 ) * 0.5
-
-    assert abs( ar - span * span / area ) < 1e-6, "SetDriverGroup left the section inconsistent"
-
-    \endcode
-    \endPythonOnly
-    \sa WING_DRIVERS, XSEC_DRIVERS
-    \param [in] geom_id string Geom ID
-    \param [in] section_index int Wing section index
-    \param [in] driver_0 int First driver enum (i.e. SPAN_WSECT_DRIVER)
-    \param [in] driver_1 int Second driver enum (i.e. ROOTC_WSECT_DRIVER)
-    \param [in] driver_2 int Third driver enum (i.e. TIPC_WSECT_DRIVER)
-    */
-
-/*!
-    \ingroup Geom
-*/
-/*!
-    Get the driver group for a wing section or an XSec.  A wing section reports three drivers; an
-    XSecCurve reports the drivers of its own driver group.
+    Get the driver group for a wing section, an XSec or a VSPAERO actuator disk.  A wing section
+    reports three of the WING_DRIVERS; the curve of an XSec reports two of the XSEC_DRIVERS, or one
+    for an XS_CIRCLE; an actuator disk, named by its ID with section_index ignored, reports three of
+    the PROP_DRIVERS.
+    SetDriverGroup lists the kinds of driver group and the enums of each.
     \forcpponly
     \code{.cpp}
     //==== Add Wing Geometry ====//
@@ -25156,6 +26593,44 @@ extern std::string SplitWingXSecByID( const std::string & xsec_id );
             Print( "ERROR: GetDriverGroup did not report the drivers that were set" );
             __failure++;
         }
+    }
+
+    //==== Fuselage XSec ====//
+    string fuse_id = AddGeom( "FUSELAGE", "" );
+
+    // An XS_ELLIPSE starts with WIDTH_XSEC_DRIVER and HEIGHT_XSEC_DRIVER.
+    array < int > xsec_drivers = GetDriverGroup( fuse_id, 1 );
+
+    if ( xsec_drivers.size() != 2 || xsec_drivers[0] != WIDTH_XSEC_DRIVER || xsec_drivers[1] != HEIGHT_XSEC_DRIVER )
+    {
+        Print( "ERROR: GetDriverGroup did not report the XSec drivers" );
+        __failure++;
+    }
+
+    // A circle has one driver.
+    ChangeXSecShape( GetXSecSurf( fuse_id, 0 ), 1, XS_CIRCLE );
+
+    array < int > circle_drivers = GetDriverGroup( fuse_id, 1 );
+
+    if ( circle_drivers.size() != 1 || circle_drivers[0] != WIDTH_XSEC_DRIVER )
+    {
+        Print( "ERROR: GetDriverGroup did not report WIDTH_XSEC_DRIVER alone for a circle" );
+        __failure++;
+    }
+
+    //==== Actuator disk ====//
+    string prop_id = AddGeom( "PROP", "" );
+    SetParmVal( prop_id, "PropMode", "Design", PROP_DISK );
+
+    Update();
+
+    // A disk starts with RPM_PROP_DRIVER, CT_PROP_DRIVER and CP_PROP_DRIVER.
+    array < int > disk_drivers = GetDriverGroup( FindActuatorDisk( 0 ), 0 );
+
+    if ( disk_drivers.size() != 3 || disk_drivers[0] != RPM_PROP_DRIVER || disk_drivers[1] != CT_PROP_DRIVER || disk_drivers[2] != CP_PROP_DRIVER )
+    {
+        Print( "ERROR: GetDriverGroup did not report the actuator disk drivers" );
+        __failure++;
     }
 
     // A section index past the end has to be rejected.
@@ -25191,6 +26666,26 @@ extern std::string SplitWingXSecByID( const std::string & xsec_id );
     assert drivers[1] == ROOTC_WSECT_DRIVER, "GetDriverGroup did not report the drivers that were set"
     assert drivers[2] == TIPC_WSECT_DRIVER, "GetDriverGroup did not report the drivers that were set"
 
+    #==== Fuselage XSec ====//
+    fuse_id = AddGeom( "FUSELAGE", "" )
+
+    # An XS_ELLIPSE starts with WIDTH_XSEC_DRIVER and HEIGHT_XSEC_DRIVER.
+    assert list( GetDriverGroup( fuse_id, 1 ) ) == [ WIDTH_XSEC_DRIVER, HEIGHT_XSEC_DRIVER ], "GetDriverGroup did not report the XSec drivers"
+
+    # A circle has one driver.
+    ChangeXSecShape( GetXSecSurf( fuse_id, 0 ), 1, XS_CIRCLE )
+
+    assert list( GetDriverGroup( fuse_id, 1 ) ) == [ WIDTH_XSEC_DRIVER ], "GetDriverGroup did not report WIDTH_XSEC_DRIVER alone for a circle"
+
+    #==== Actuator disk ====//
+    prop_id = AddGeom( "PROP", "" )
+    SetParmVal( prop_id, "PropMode", "Design", PROP_DISK )
+
+    Update()
+
+    # A disk starts with RPM_PROP_DRIVER, CT_PROP_DRIVER and CP_PROP_DRIVER.
+    assert list( GetDriverGroup( FindActuatorDisk( 0 ), 0 ) ) == [ RPM_PROP_DRIVER, CT_PROP_DRIVER, CP_PROP_DRIVER ], "GetDriverGroup did not report the actuator disk drivers"
+
     # A section index past the end has to be rejected.  The error queue is
     # reached through the error manager singleton in Python.
     err_mgr = ErrorMgrSingleton.getInstance()
@@ -25205,9 +26700,9 @@ extern std::string SplitWingXSecByID( const std::string & xsec_id );
 
     \endcode
     \endPythonOnly
-    \sa WING_DRIVERS, XSEC_DRIVERS, SetDriverGroup, GetDriverGroupByID
-    \param [in] geom_id string Geom ID
-    \param [in] section_index int Wing section or XSec index
+    \sa WING_DRIVERS, XSEC_DRIVERS, PROP_DRIVERS, SetDriverGroup, GetDriverGroupByID
+    \param [in] geom_id string Geom ID or actuator disk ID
+    \param [in] section_index int Wing section or XSec index; ignored for a Body of Revolution or an actuator disk
     \return vector\<int\> Array of driver enums
 */
 
@@ -25262,33 +26757,414 @@ extern std::vector < int > GetDriverGroupByID( const std::string & xsec_id );
     \ingroup XSec
 */
 /*!
-    Choose which quantities drive a wing section.  A section is defined by three of its measures and
-    the rest follow; this says which three.
+    Choose the driver group of a wing section, of an XSec's curve, or of a VSPAERO actuator disk.
+    A driver group is the set of quantities that are held as independent; the user sets those Parms
+    and the others are computed from them.  Each kind of group takes its own enums and its own
+    number of drivers:
+
+    - A wing section (section_index is the wing section) takes three of the WING_DRIVERS.  A Wing's
+      airfoil XSec curves are not reached; they are set by chord and t/c.
+    - The curve of a Fuselage or Stack XSec (section_index is the XSec index) takes two of the
+      XSEC_DRIVERS, or one of WIDTH_XSEC_DRIVER and AREA_XSEC_DRIVER for an XS_CIRCLE.
+    - The curve of a Body of Revolution (section_index is ignored) takes the same as a Fuselage XSec.
+    - A VSPAERO actuator disk (geom_id is the disk ID from FindActuatorDisk; section_index is
+      ignored) takes three of the PROP_DRIVERS.  A Prop's own Geom ID does not reach its disk; it
+      reaches the curves of the blade XSecs, which accept a driver group but are sized by the blade
+      curves at Update.
+
+    Any other Geom, such as a Pod, is rejected with VSP_WRONG_GEOM_TYPE.
+
+    A combination is rejected with VSP_INVALID_DRIVERS, and the previous drivers are kept, when it
+    repeats a driver, does not determine the section or disk, or names a value that is not one of
+    the group's drivers (a NUM_ value, or SWEEP_WSECT_DRIVER, SWEEPLOC_WSECT_DRIVER or
+    SECSWEEPLOC_WSECT_DRIVER).  A wing section or a disk needs all three drivers, so leaving
+    driver_1 or driver_2 at its default of -1 is rejected.  For an XSec curve a negative driver_1 is
+    ignored and the second driver is kept, and a circle ignores driver_1 entirely.  The enums are
+    plain ints and are not checked against the kind of group: XSEC_DRIVERS passed for a wing section
+    are taken as the WING_DRIVERS of the same value.
+
+    The Parms that are not drivers are computed at the next Update.  For an actuator disk that is
+    Update() with its managers (the default) or FindActuatorDisk; Update( false ) does not solve the
+    disk.
     \forcpponly
     \code{.cpp}
-    string wid = AddGeom( "WING", "" );
+    //==== Wing section ====//
+    // Three drivers from WING_DRIVERS: AR_WSECT_DRIVER, SPAN_WSECT_DRIVER, AREA_WSECT_DRIVER,
+    // TAPER_WSECT_DRIVER, AVEC_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER,
+    // SECSWEEP_WSECT_DRIVER.  The default is SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER,
+    // TIPC_WSECT_DRIVER.  NUM_WSECT_DRIVER, SWEEP_WSECT_DRIVER, SWEEPLOC_WSECT_DRIVER and
+    // SECSWEEPLOC_WSECT_DRIVER are not drivers.
+    string wing_id = AddGeom( "WING", "" );
 
-    SetDriverGroup( wid, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
 
     Update();
+
+    SetParmVal( wing_id, "Aspect", "XSec_1", 4 );
+    SetParmVal( wing_id, "Root_Chord", "XSec_1", 2 );
+    SetParmVal( wing_id, "Tip_Chord", "XSec_1", 1 );
+
+    Update();
+
+    // Span is now solved for from the aspect ratio and the two chords.  A section of this
+    // planform has area span * ( root + tip ) / 2, and aspect ratio span * span / area,
+    // so span = AR * ( root + tip ) / 2.
+    if ( !closeTo( GetParmVal( wing_id, "Span", "XSec_1" ), 4.0 * ( 2.0 + 1.0 ) * 0.5, 1e-6 ) )
+    {
+        Print( "ERROR: the wing section did not follow its drivers" );
+        __failure++;
+    }
+
+    // Aspect ratio, span and area cannot all be drivers, so this is rejected and the drivers stay
+    // as they were.
+    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, SPAN_WSECT_DRIVER, AREA_WSECT_DRIVER );
+
+    if ( GetNumTotalErrors() != 1 || PopLastError().GetErrorCode() != VSP_INVALID_DRIVERS )
+    {
+        Print( "ERROR: SetDriverGroup did not reject an invalid wing combination" );
+        __failure++;
+    }
+
+    array < int > wing_drivers = GetDriverGroup( wing_id, 1 );
+
+    if ( wing_drivers[0] != AR_WSECT_DRIVER || wing_drivers[1] != ROOTC_WSECT_DRIVER || wing_drivers[2] != TIPC_WSECT_DRIVER )
+    {
+        Print( "ERROR: SetDriverGroup changed the drivers on an invalid combination" );
+        __failure++;
+    }
+
+    // That error was raised deliberately, so take it back off the queue.
+    while ( GetNumTotalErrors() > 0 )
+    {
+        ErrorObj err = PopLastError();
+    }
+
+    //==== Fuselage or Stack XSec ====//
+    // Two drivers from XSEC_DRIVERS: WIDTH_XSEC_DRIVER, AREA_XSEC_DRIVER, HEIGHT_XSEC_DRIVER,
+    // HWRATIO_XSEC_DRIVER.  The default is WIDTH_XSEC_DRIVER, HEIGHT_XSEC_DRIVER.
+    // NUM_XSEC_DRIVER is not a driver.
+    string fuse_id = AddGeom( "FUSELAGE", "" );
+
+    string fuse_xsec = GetXSec( GetXSecSurf( fuse_id, 0 ), 1 );   // An XS_ELLIPSE
+
+    SetDriverGroup( fuse_id, 1, AREA_XSEC_DRIVER, HWRATIO_XSEC_DRIVER );
+
+    SetParmVal( GetXSecParm( fuse_xsec, "Area" ), 2.0 );
+    SetParmVal( GetXSecParm( fuse_xsec, "HWRatio" ), 0.5 );
+
+    Update();
+
+    // Width and height are solved for.  An ellipse has area pi * w * h / 4, which the
+    // curve, a cubic approximation, matches to about 1e-4.
+    double w = GetParmVal( GetXSecParm( fuse_xsec, "Ellipse_Width" ) );
+    double h = GetParmVal( GetXSecParm( fuse_xsec, "Ellipse_Height" ) );
+
+    if ( !closeTo( h / w, 0.5, 1e-6 ) || !closeTo( 3.14159265358979 * w * h * 0.25, 2.0, 1e-3 ) )
+    {
+        Print( "ERROR: the fuselage XSec did not follow its drivers" );
+        __failure++;
+    }
+
+    // A repeated driver is rejected and the drivers stay as they were.
+    SetDriverGroup( fuse_id, 1, WIDTH_XSEC_DRIVER, WIDTH_XSEC_DRIVER );
+
+    if ( GetNumTotalErrors() != 1 || PopLastError().GetErrorCode() != VSP_INVALID_DRIVERS )
+    {
+        Print( "ERROR: SetDriverGroup did not reject a repeated XSec driver" );
+        __failure++;
+    }
+
+    array < int > fuse_drivers = GetDriverGroup( fuse_id, 1 );
+
+    if ( fuse_drivers[0] != AREA_XSEC_DRIVER || fuse_drivers[1] != HWRATIO_XSEC_DRIVER )
+    {
+        Print( "ERROR: SetDriverGroup changed the XSec drivers on a repeated driver" );
+        __failure++;
+    }
+
+    while ( GetNumTotalErrors() > 0 )
+    {
+        ErrorObj err = PopLastError();
+    }
+
+    //==== Circle XSec ====//
+    // One driver from XSEC_DRIVERS: WIDTH_XSEC_DRIVER (the diameter) or AREA_XSEC_DRIVER.  The
+    // default is WIDTH_XSEC_DRIVER.  CIRCLE_NUM_XSEC_DRIVER is not a driver.
+    string stack_id = AddGeom( "STACK", "" );
+
+    string stack_surf = GetXSecSurf( stack_id, 0 );
+
+    ChangeXSecShape( stack_surf, 1, XS_CIRCLE );
+
+    string stack_xsec = GetXSec( stack_surf, 1 );
+
+    SetDriverGroup( stack_id, 1, AREA_XSEC_DRIVER );
+
+    SetParmVal( GetXSecParm( stack_xsec, "Area" ), 3.0 );
+
+    Update();
+
+    // The diameter is solved for.  A circle has area pi * d * d / 4, to about 1e-4 as above.
+    double d = GetParmVal( GetXSecParm( stack_xsec, "Circle_Diameter" ) );
+
+    if ( !closeTo( 3.14159265358979 * d * d * 0.25, 3.0, 1e-3 ) )
+    {
+        Print( "ERROR: the circle XSec did not follow its driver" );
+        __failure++;
+    }
+
+    //==== Body of Revolution ====//
+    // The same drivers as a Fuselage XSec, by the shape of its curve.  The section index is not used.
+    string bor_id = AddGeom( "BODYOFREVOLUTION", "" );
+
+    ChangeBORXSecShape( bor_id, XS_ELLIPSE );
+
+    SetDriverGroup( bor_id, 0, HEIGHT_XSEC_DRIVER, AREA_XSEC_DRIVER );
+
+    SetParmVal( bor_id, "Ellipse_Height", "XSecCurve", 1.0 );
+    SetParmVal( bor_id, "Area", "XSecCurve", 1.5 );
+
+    Update();
+
+    // The width is solved for.
+    double bw = GetParmVal( bor_id, "Ellipse_Width", "XSecCurve" );
+
+    if ( !closeTo( 3.14159265358979 * bw * 1.0 * 0.25, 1.5, 1e-3 ) )
+    {
+        Print( "ERROR: the body of revolution did not follow its drivers" );
+        __failure++;
+    }
+
+    //==== Actuator disk ====//
+    // Three drivers from PROP_DRIVERS: RPM_PROP_DRIVER, CT_PROP_DRIVER, CP_PROP_DRIVER,
+    // T_PROP_DRIVER, ETA_PROP_DRIVER, J_PROP_DRIVER, P_PROP_DRIVER, CQ_PROP_DRIVER,
+    // Q_PROP_DRIVER.  The default is RPM_PROP_DRIVER, CT_PROP_DRIVER, CP_PROP_DRIVER.
+    // NUM_PROP_DRIVER is not a driver.
+    string prop_id = AddGeom( "PROP", "" );
+    SetParmVal( prop_id, "PropMode", "Design", PROP_DISK );
+    SetParmVal( prop_id, "Diameter", "Design", 6.0 );
+
+    Update();
+
+    string disk_id = FindActuatorDisk( 0 );
+
+    SetDriverGroup( disk_id, 0, RPM_PROP_DRIVER, T_PROP_DRIVER, CP_PROP_DRIVER );
+
+    SetParmVal( FindParm( disk_id, "RotorRPM", "Rotor" ), 2000.0 );
+    SetParmVal( FindParm( disk_id, "RotorThrust", "Rotor" ), 50.0 );
+    SetParmVal( FindParm( disk_id, "RotorCP", "Rotor" ), 0.5 );
+
+    Update();
+
+    // The thrust coefficient is solved for from T = CT * rho * n * n * D^4, with n in revolutions
+    // per second and rho the VSPAERO freestream density.
+    double rho = GetParmVal( FindParm( FindContainer( "VSPAEROSettings", 0 ), "Rho", "VSPAERO" ) );
+    double n = 2000.0 / 60.0;
+    double ct = GetParmVal( FindParm( disk_id, "RotorCT", "Rotor" ) );
+
+    if ( !closeTo( ct * rho * n * n * 6.0 * 6.0 * 6.0 * 6.0, 50.0, 1e-6 ) )
+    {
+        Print( "ERROR: the actuator disk did not follow its drivers" );
+        __failure++;
+    }
+
+    // The three drivers hold the values they were set to.
+    if ( !closeTo( GetParmVal( FindParm( disk_id, "RotorRPM", "Rotor" ) ), 2000.0, 1e-9 ) ||
+         !closeTo( GetParmVal( FindParm( disk_id, "RotorThrust", "Rotor" ) ), 50.0, 1e-9 ) ||
+         !closeTo( GetParmVal( FindParm( disk_id, "RotorCP", "Rotor" ) ), 0.5, 1e-9 ) )
+    {
+        Print( "ERROR: the actuator disk drivers did not hold their values" );
+        __failure++;
+    }
+
+    // RPM and advance ratio cannot both be drivers, so this is rejected and the drivers stay as
+    // they were.
+    SetDriverGroup( disk_id, 0, RPM_PROP_DRIVER, J_PROP_DRIVER, CP_PROP_DRIVER );
+
+    if ( GetNumTotalErrors() != 1 || PopLastError().GetErrorCode() != VSP_INVALID_DRIVERS )
+    {
+        Print( "ERROR: SetDriverGroup did not reject an invalid actuator disk combination" );
+        __failure++;
+    }
+
+    array < int > disk_drivers = GetDriverGroup( disk_id, 0 );
+
+    if ( disk_drivers[0] != RPM_PROP_DRIVER || disk_drivers[1] != T_PROP_DRIVER || disk_drivers[2] != CP_PROP_DRIVER )
+    {
+        Print( "ERROR: SetDriverGroup changed the disk drivers on an invalid combination" );
+        __failure++;
+    }
+
+    while ( GetNumTotalErrors() > 0 )
+    {
+        ErrorObj err = PopLastError();
+    }
     \endcode
     \endforcpponly
     \beginPythonOnly
     \code{.py}
-    wid = AddGeom( "WING", "" )
+    import math
 
-    SetDriverGroup( wid, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER )
+    #==== Wing section ====//
+    # Three drivers from WING_DRIVERS: AR_WSECT_DRIVER, SPAN_WSECT_DRIVER, AREA_WSECT_DRIVER,
+    # TAPER_WSECT_DRIVER, AVEC_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER,
+    # SECSWEEP_WSECT_DRIVER.  The default is SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER,
+    # TIPC_WSECT_DRIVER.  NUM_WSECT_DRIVER, SWEEP_WSECT_DRIVER, SWEEPLOC_WSECT_DRIVER and
+    # SECSWEEPLOC_WSECT_DRIVER are not drivers.
+    wing_id = AddGeom( "WING", "" )
+
+    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER )
 
     Update()
 
+    SetParmVal( wing_id, "Aspect", "XSec_1", 4 )
+    SetParmVal( wing_id, "Root_Chord", "XSec_1", 2 )
+    SetParmVal( wing_id, "Tip_Chord", "XSec_1", 1 )
+
+    Update()
+
+    # Span is now solved for from the aspect ratio and the two chords.  A section of this
+    # planform has area span * ( root + tip ) / 2, and aspect ratio span * span / area,
+    # so span = AR * ( root + tip ) / 2.
+    assert abs( GetParmVal( wing_id, "Span", "XSec_1" ) - 4.0 * ( 2.0 + 1.0 ) * 0.5 ) < 1e-6, "the wing section did not follow its drivers"
+
+    # Aspect ratio, span and area cannot all be drivers, so this is rejected and the drivers stay
+    # as they were.  The error queue is reached through the error manager singleton in Python.
+    err_mgr = ErrorMgrSingleton.getInstance()
+
+    SetDriverGroup( wing_id, 1, AR_WSECT_DRIVER, SPAN_WSECT_DRIVER, AREA_WSECT_DRIVER )
+
+    assert err_mgr.GetNumTotalErrors() == 1 and err_mgr.PopLastError().GetErrorCode() == VSP_INVALID_DRIVERS, "SetDriverGroup did not reject an invalid wing combination"
+    assert list( GetDriverGroup( wing_id, 1 ) ) == [ AR_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER ], "SetDriverGroup changed the drivers on an invalid combination"
+
+    # That error was raised deliberately, so take it back off the queue.
+    while err_mgr.GetNumTotalErrors() > 0 :
+        err = err_mgr.PopLastError()
+
+    #==== Fuselage or Stack XSec ====//
+    # Two drivers from XSEC_DRIVERS: WIDTH_XSEC_DRIVER, AREA_XSEC_DRIVER, HEIGHT_XSEC_DRIVER,
+    # HWRATIO_XSEC_DRIVER.  The default is WIDTH_XSEC_DRIVER, HEIGHT_XSEC_DRIVER.
+    # NUM_XSEC_DRIVER is not a driver.
+    fuse_id = AddGeom( "FUSELAGE", "" )
+
+    fuse_xsec = GetXSec( GetXSecSurf( fuse_id, 0 ), 1 )   # An XS_ELLIPSE
+
+    SetDriverGroup( fuse_id, 1, AREA_XSEC_DRIVER, HWRATIO_XSEC_DRIVER )
+
+    SetParmVal( GetXSecParm( fuse_xsec, "Area" ), 2.0 )
+    SetParmVal( GetXSecParm( fuse_xsec, "HWRatio" ), 0.5 )
+
+    Update()
+
+    # Width and height are solved for.  An ellipse has area pi * w * h / 4, which the
+    # curve, a cubic approximation, matches to about 1e-4.
+    w = GetParmVal( GetXSecParm( fuse_xsec, "Ellipse_Width" ) )
+    h = GetParmVal( GetXSecParm( fuse_xsec, "Ellipse_Height" ) )
+
+    assert abs( h / w - 0.5 ) < 1e-6, "the fuselage XSec did not follow its drivers"
+    assert abs( math.pi * w * h * 0.25 - 2.0 ) < 1e-3, "the fuselage XSec did not follow its drivers"
+
+    # A repeated driver is rejected and the drivers stay as they were.
+    SetDriverGroup( fuse_id, 1, WIDTH_XSEC_DRIVER, WIDTH_XSEC_DRIVER )
+
+    assert err_mgr.GetNumTotalErrors() == 1 and err_mgr.PopLastError().GetErrorCode() == VSP_INVALID_DRIVERS, "SetDriverGroup did not reject a repeated XSec driver"
+    assert list( GetDriverGroup( fuse_id, 1 ) ) == [ AREA_XSEC_DRIVER, HWRATIO_XSEC_DRIVER ], "SetDriverGroup changed the XSec drivers on a repeated driver"
+
+    while err_mgr.GetNumTotalErrors() > 0 :
+        err = err_mgr.PopLastError()
+
+    #==== Circle XSec ====//
+    # One driver from XSEC_DRIVERS: WIDTH_XSEC_DRIVER (the diameter) or AREA_XSEC_DRIVER.  The
+    # default is WIDTH_XSEC_DRIVER.  CIRCLE_NUM_XSEC_DRIVER is not a driver.
+    stack_id = AddGeom( "STACK", "" )
+
+    stack_surf = GetXSecSurf( stack_id, 0 )
+
+    ChangeXSecShape( stack_surf, 1, XS_CIRCLE )
+
+    stack_xsec = GetXSec( stack_surf, 1 )
+
+    SetDriverGroup( stack_id, 1, AREA_XSEC_DRIVER )
+
+    SetParmVal( GetXSecParm( stack_xsec, "Area" ), 3.0 )
+
+    Update()
+
+    # The diameter is solved for.  A circle has area pi * d * d / 4, to about 1e-4 as above.
+    d = GetParmVal( GetXSecParm( stack_xsec, "Circle_Diameter" ) )
+
+    assert abs( math.pi * d * d * 0.25 - 3.0 ) < 1e-3, "the circle XSec did not follow its driver"
+
+    #==== Body of Revolution ====//
+    # The same drivers as a Fuselage XSec, by the shape of its curve.  The section index is not used.
+    bor_id = AddGeom( "BODYOFREVOLUTION", "" )
+
+    ChangeBORXSecShape( bor_id, XS_ELLIPSE )
+
+    SetDriverGroup( bor_id, 0, HEIGHT_XSEC_DRIVER, AREA_XSEC_DRIVER )
+
+    SetParmVal( bor_id, "Ellipse_Height", "XSecCurve", 1.0 )
+    SetParmVal( bor_id, "Area", "XSecCurve", 1.5 )
+
+    Update()
+
+    # The width is solved for.
+    bw = GetParmVal( bor_id, "Ellipse_Width", "XSecCurve" )
+
+    assert abs( math.pi * bw * 1.0 * 0.25 - 1.5 ) < 1e-3, "the body of revolution did not follow its drivers"
+
+    #==== Actuator disk ====//
+    # Three drivers from PROP_DRIVERS: RPM_PROP_DRIVER, CT_PROP_DRIVER, CP_PROP_DRIVER,
+    # T_PROP_DRIVER, ETA_PROP_DRIVER, J_PROP_DRIVER, P_PROP_DRIVER, CQ_PROP_DRIVER,
+    # Q_PROP_DRIVER.  The default is RPM_PROP_DRIVER, CT_PROP_DRIVER, CP_PROP_DRIVER.
+    # NUM_PROP_DRIVER is not a driver.
+    prop_id = AddGeom( "PROP", "" )
+    SetParmVal( prop_id, "PropMode", "Design", PROP_DISK )
+    SetParmVal( prop_id, "Diameter", "Design", 6.0 )
+
+    Update()
+
+    disk_id = FindActuatorDisk( 0 )
+
+    SetDriverGroup( disk_id, 0, RPM_PROP_DRIVER, T_PROP_DRIVER, CP_PROP_DRIVER )
+
+    SetParmVal( FindParm( disk_id, "RotorRPM", "Rotor" ), 2000.0 )
+    SetParmVal( FindParm( disk_id, "RotorThrust", "Rotor" ), 50.0 )
+    SetParmVal( FindParm( disk_id, "RotorCP", "Rotor" ), 0.5 )
+
+    Update()
+
+    # The thrust coefficient is solved for from T = CT * rho * n * n * D^4, with n in revolutions
+    # per second and rho the VSPAERO freestream density.
+    rho = GetParmVal( FindParm( FindContainer( "VSPAEROSettings", 0 ), "Rho", "VSPAERO" ) )
+    n = 2000.0 / 60.0
+    ct = GetParmVal( FindParm( disk_id, "RotorCT", "Rotor" ) )
+
+    assert abs( ct * rho * n * n * 6.0 ** 4 - 50.0 ) < 1e-6, "the actuator disk did not follow its drivers"
+
+    # The three drivers hold the values they were set to.
+    assert abs( GetParmVal( FindParm( disk_id, "RotorRPM", "Rotor" ) ) - 2000.0 ) < 1e-9, "the actuator disk drivers did not hold their values"
+    assert abs( GetParmVal( FindParm( disk_id, "RotorThrust", "Rotor" ) ) - 50.0 ) < 1e-9, "the actuator disk drivers did not hold their values"
+    assert abs( GetParmVal( FindParm( disk_id, "RotorCP", "Rotor" ) ) - 0.5 ) < 1e-9, "the actuator disk drivers did not hold their values"
+
+    # RPM and advance ratio cannot both be drivers, so this is rejected and the drivers stay as
+    # they were.
+    SetDriverGroup( disk_id, 0, RPM_PROP_DRIVER, J_PROP_DRIVER, CP_PROP_DRIVER )
+
+    assert err_mgr.GetNumTotalErrors() == 1 and err_mgr.PopLastError().GetErrorCode() == VSP_INVALID_DRIVERS, "SetDriverGroup did not reject an invalid actuator disk combination"
+    assert list( GetDriverGroup( disk_id, 0 ) ) == [ RPM_PROP_DRIVER, T_PROP_DRIVER, CP_PROP_DRIVER ], "SetDriverGroup changed the disk drivers on an invalid combination"
+
+    while err_mgr.GetNumTotalErrors() > 0 :
+        err = err_mgr.PopLastError()
+
     \endcode
     \endPythonOnly
-    \sa WING_DRIVERS, SetDriverGroupByID
-    \param [in] geom_id string Geom ID
-    \param [in] section_index int Wing section index
-    \param [in] driver_0 int Wing driver enum (i.e. SPAN_WSECT_DRIVER)
-    \param [in] driver_1 int Second wing driver enum
-    \param [in] driver_2 int Third wing driver enum
+    \sa WING_DRIVERS, XSEC_DRIVERS, PROP_DRIVERS, GetDriverGroup, SetDriverGroupByID, FindActuatorDisk
+    \param [in] geom_id string Geom ID or actuator disk ID
+    \param [in] section_index int Wing section or XSec index; ignored for a Body of Revolution or an actuator disk
+    \param [in] driver_0 int First driver enum (i.e. SPAN_WSECT_DRIVER or AREA_XSEC_DRIVER)
+    \param [in] driver_1 int Second driver enum (i.e. ROOTC_WSECT_DRIVER or HWRATIO_XSEC_DRIVER)
+    \param [in] driver_2 int Third driver enum, wing sections and actuator disks only (i.e. TIPC_WSECT_DRIVER)
 */
 
 extern void SetDriverGroup( const std::string & geom_id, int section_index, int driver_0, int driver_1 = -1, int driver_2 = -1 );
@@ -26577,6 +28453,8 @@ extern std::string GetXSecParm( const std::string& xsec_id, const std::string& n
 */
 /*!
     Read in XSec shape from fuselage (\\*.fsx) file and set to the specified XSec. The XSec must be of type XS_FILE_FUSE.
+    A point listed twice in a row in the file makes a corner there; listing the first point twice puts the corner
+    where the curve closes.
     \forcpponly
     \code{.cpp}
     // Add Fuselage Geom
@@ -26871,7 +28749,8 @@ extern std::vector< vec3d > GetXSecPnts( const std::string& xsec_id );
 /*!
     Copy the XSecCurve of a cross section to the XSecCurve clipboard.  This carries the section
     shape without the section's placement, and works on a body of revolution too, where the index
-    is ignored because it holds only one curve.
+    is ignored because it holds only one curve.  Copying replaces the cross-section clipboard of
+    CopyXSec; on a wing, CopyAirfoil is the same.
     \forcpponly
     \code{.cpp}
     // Add Stack
@@ -27010,7 +28889,8 @@ extern void CopyXSecCurveByID( const std::string & xsec_id );
     \ingroup XSec
 */
 /*!
-    Paste the XSecCurve clipboard onto a cross section
+    Paste the XSecCurve clipboard onto a cross section.  The section keeps its other Parms, its place and
+    planform among them.  With a whole cross section on the clipboard, its curve is pasted.
     \forcpponly
     \code{.cpp}
     // A body of revolution holds one XSecCurve, so its index is ignored.
@@ -27149,6 +29029,8 @@ extern void PasteXSecCurveByID( const std::string & xsec_id );
 /*!
     Set the points of a file XSec.  The XSec must be of type XS_FILE_FUSE; this is how a section read
     from a file is replaced from a script.
+    A point listed twice in a row makes a corner there; listing the first point twice puts the corner where the
+    curve closes.
     \forcpponly
     \code{.cpp}
     string sid = AddGeom( "STACK", "" );
@@ -29107,6 +30989,8 @@ extern void SetXSecCurvatures( const std::string& xsec_id, int side, double top,
 */
 /*!
     Read in XSec shape from airfoil file and set to the specified XSec. The XSec must be of type XS_FILE_AIRFOIL. Airfoil files may be in Lednicer or Selig format with \\*.af or \\*.dat extensions.
+    A point listed twice in a row in the file makes a corner there, such as the sharp edges of a high lift device's
+    cove; listing the leading edge twice gives a sharp leading edge.
     \forcpponly
     \code{.cpp}
     // Add Fuselage Geom
@@ -29211,7 +31095,55 @@ extern void ReadFileAirfoil( const std::string& xsec_id, const std::string& file
     \ingroup XSec
 */
 /*!
+    Get the ID of the USER cross section of an MDC_FIN.  Its points are kept with the MDC_FIN, so ReadFileAirfoil or
+    ReadFileXSec on this ID reads a file into it, and the MDC_FIN copies the points into the cross sections it builds
+    where its SECTYP is USER.  A Geom that is not an MDC_FIN gives an empty ID and an error.
+    \forcpponly
+    \code{.cpp}
+    // A Pod has no USER section.
+    string pod_id = AddGeom( "POD" );
+
+    if ( GetMdcFinUserXSec( pod_id ) != "" )
+    {
+        Print( "ERROR: GetMdcFinUserXSec found a USER section on a Pod" );
+        __failure++;
+    }
+
+    // That error was raised deliberately, so take it back off the queue.
+    while ( GetNumTotalErrors() > 0 )
+    {
+        ErrorObj err = PopLastError();
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    # A Pod has no USER section.
+    err_mgr = ErrorMgrSingleton.getInstance()
+
+    pod_id = AddGeom( "POD" )
+
+    assert GetMdcFinUserXSec( pod_id ) == "", "GetMdcFinUserXSec found a USER section on a Pod"
+
+    # That error was raised deliberately, so take it back off the queue.
+    while err_mgr.GetNumTotalErrors() > 0:
+        err = err_mgr.PopLastError()
+
+    \endcode
+    \endPythonOnly
+    \sa ReadFileAirfoil, ReadFileXSec
+    \param [in] geom_id string MDC_FIN Geom ID
+    \return string XSec ID
+*/
+
+extern std::string GetMdcFinUserXSec( const std::string& geom_id );
+
+/*!
+    \ingroup XSec
+*/
+/*!
     Set the upper points for an airfoil. The XSec must be of type XS_FILE_AIRFOIL.
+    A point listed twice in a row makes a corner there.
     \forcpponly
     \code{.cpp}
     // Add Fuselage Geom
@@ -29323,6 +31255,7 @@ extern void SetAirfoilUpperPnts( const std::string& xsec_id, const std::vector< 
 */
 /*!
     Set the lower points for an airfoil. The XSec must be of type XS_FILE_AIRFOIL.
+    A point listed twice in a row makes a corner there.
     \forcpponly
     \code{.cpp}
     // Add Fuselage Geom
@@ -29434,6 +31367,7 @@ extern void SetAirfoilLowerPnts( const std::string& xsec_id, const std::vector< 
 */
 /*!
     Set the upper and lower points for an airfoil. The XSec must be of type XS_FILE_AIRFOIL.
+    A point listed twice in a row makes a corner there, such as the sharp edges of a high lift device's cove.
     \forcpponly
     \code{.cpp}
     // Add Fuselage Geom
@@ -30295,7 +32229,7 @@ extern int GetLowerCSTDegree( const std::string& xsec_id );
     \sa GetUpperCSTDegree, GetUpperCSTCoefs
     \param [in] xsec_id string XSec ID
     \param [in] deg int CST degree of upper airfoil surface
-    \param [in] coefs vector<double> Vector of CST coefficients for the upper airfoil surface
+    \param [in] coefs vector\<double\> Vector of CST coefficients for the upper airfoil surface
 */
 
 extern void SetUpperCST( const std::string& xsec_id, int deg, const std::vector<double> &coefs );
@@ -30347,7 +32281,7 @@ extern void SetUpperCST( const std::string& xsec_id, int deg, const std::vector<
     \sa GetLowerCSTDegree, GetLowerCSTCoefs
     \param [in] xsec_id string XSec ID
     \param [in] deg int CST degree of lower airfoil surface
-    \param [in] coefs vector<double> Vector of CST coefficients for the lower airfoil surface
+    \param [in] coefs vector\<double\> Vector of CST coefficients for the lower airfoil surface
 */
 
 extern void SetLowerCST( const std::string& xsec_id, int deg, const std::vector<double> &coefs );
@@ -31810,6 +33744,52 @@ extern std::string GetAuxiliaryGeomContactPtID( const std::string &geom_id, int 
 */
 
 extern void ReadAuxiliaryGeomCCEFile( const std::string &geom_id, const std::string &file_name );
+
+//======================== HumanGeom Functions ========================//
+/*!
+    \ingroup HumanGeom
+*/
+/*!
+    Pose a HumanGeom in one of its preset postures, as the Set button of its Pose tab does.  The
+    preset sets R/L Sym and every pose angle (the joint angles of the torso, head and both sides);
+    the pose method, its settings and the body's size are kept.  Call Update afterward.
+
+    Each pose angle is a Parm of the "Pose" group (e.g. "HipFERt"), so a preset can be adjusted
+    afterward, or a posture made from scratch, with SetParmVal.
+    \forcpponly
+    \code{.cpp}
+    string human_id = AddGeom( "HUMAN", "" );
+
+    SetHumanPresetPose( human_id, HUMAN_PRESET_SITTING );
+
+    Update();
+
+    if ( GetParmVal( human_id, "HipFERt", "Pose" ) != 80.0 )
+    {
+        Print( "ERROR: SetHumanPresetPose did not seat the Human" );
+        __failure++;
+    }
+
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    human_id = AddGeom( "HUMAN", "" )
+
+    SetHumanPresetPose( human_id, HUMAN_PRESET_SITTING )
+
+    Update()
+
+    assert GetParmVal( human_id, "HipFERt", "Pose" ) == 80.0, "SetHumanPresetPose did not seat the Human"
+
+    \endcode
+    \endPythonOnly
+    \sa HUMAN_PRESET_POSE
+    \param [in] geom_id string HumanGeom Geom ID
+    \param [in] preset int Preset posture enum (i.e. HUMAN_PRESET_STANDING)
+*/
+
+extern void SetHumanPresetPose( const std::string &geom_id, int preset );
 
 
 //======================== StackGeom Functions ========================//
@@ -34321,7 +36301,7 @@ extern int GetBORLowerCSTDegree( const std::string& bor_id );
     \sa GetUpperCSTDegree, GetUpperCSTCoefs
     \param [in] bor_id string Body of revolution Geom ID
     \param [in] deg int CST degree of upper airfoil surface
-    \param [in] coefs vector<double> Array of CST coefficients for the upper airfoil surface
+    \param [in] coefs vector\<double\> Array of CST coefficients for the upper airfoil surface
 */
 
 extern void SetBORUpperCST( const std::string& bor_id, int deg, const std::vector<double> &coefs );
@@ -34365,7 +36345,7 @@ extern void SetBORUpperCST( const std::string& bor_id, int deg, const std::vecto
     \sa GetLowerCSTDegree, GetLowerCSTCoefs
     \param [in] bor_id string Body of revolution Geom ID
     \param [in] deg int CST degree of lower airfoil surface
-    \param [in] coefs vector<double> Vector of CST coefficients for the lower airfoil surface
+    \param [in] coefs vector\<double\> Vector of CST coefficients for the lower airfoil surface
 */
 
 extern void SetBORLowerCST( const std::string& bor_id, int deg, const std::vector<double> &coefs );
@@ -35060,6 +37040,7 @@ extern std::vector < vec3d > GetEditXSecCtrlVec( const std::string & xsec_id, bo
 /*!
     Set the U parameter vector and the control point vector for an EditCurveXSec. The arrays must be of equal length, with the values for U defined in
     increasing order and range 0 - 1. The input control points to SetEditXSecPnts must be nondimensionalized in the approximate range of [-0.5, 0.5].
+    For a Linear or PCHIP curve, a point listed twice in a row with the same U makes a corner there.
     \forcpponly
     \code{.cpp}
     // Add Stack
@@ -36860,6 +38841,59 @@ extern double SetParmValUpdate( const std::string & geom_id, const std::string &
     \ingroup Parm
 */
 /*!
+    Set the values of several Parms at once.  Each Parm in parm_ids is set to the value at the same index
+    of vals, as SetParmVal would set it.  Nothing is set if the two vectors differ in size or if any
+    Parm can't be found; an error is raised and an empty vector is returned.
+    \forcpponly
+    \code{.cpp}
+    //==== Add Pod Geometry ====//
+    string pod_id = AddGeom( "POD" );
+
+    array< string > parm_ids = { GetParm( pod_id, "X_Rel_Location", "XForm" ),
+                                 GetParm( pod_id, "Length", "Design" ) };
+    array< double > vals = { 2.0, 12.0 };
+
+    array< double > @set_vals = SetParmVals( parm_ids, vals );
+
+    Update();
+
+    if ( set_vals.size() != 2 || !closeTo( GetParmVal( parm_ids[1] ), 12.0, 1e-9 ) )
+    {
+        Print( "ERROR: SetParmVals" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    #==== Add Pod Geometry ====//
+    pod_id = AddGeom( "POD" )
+
+    parm_ids = [ GetParm( pod_id, "X_Rel_Location", "XForm" ),
+                 GetParm( pod_id, "Length", "Design" ) ]
+    vals = [ 2.0, 12.0 ]
+
+    set_vals = SetParmVals( parm_ids, vals )
+
+    Update()
+
+    assert len( set_vals ) == 2, "SetParmVals"
+    assert abs( GetParmVal( parm_ids[1] ) - 12.0 ) < 1e-9, "SetParmVals"
+
+    \endcode
+    \endPythonOnly
+    \sa SetParmVal, SetParmValUpdate
+    \param [in] parm_ids vector<string> Parm IDs
+    \param [in] vals vector<double> Parm values to set, one for each Parm ID
+    \return vector<double> Values that the Parms were set to (empty on error)
+*/
+
+extern std::vector < double > SetParmVals( const std::vector < std::string > & parm_ids, const std::vector < double > & vals );
+
+/*!
+    \ingroup Parm
+*/
+/*!
     Get the value of the specified Parm. The data type of the Parm value will be cast to a double
     \forcpponly
     \code{.cpp}
@@ -37338,6 +39372,61 @@ extern int GetParmType( const std::string & parm_id );
     \ingroup Parm
 */
 /*!
+    Get whether the specified Parm is active.  A Parm that has no effect in its component's current
+    settings is inactive, and is greyed in the GUI; its value can still be set.  The flag reflects the
+    last Update.
+    \forcpponly
+    \code{.cpp}
+    // Add Pod Geom
+    string pid = AddGeom( "POD", "" );
+
+    // A Geom placed relative to its parent takes its relative location; the absolute one is inactive
+    Update();
+
+    if ( GetParmActiveFlag( GetParm( pid, "X_Location", "XForm" ) ) )        { Print( "---> Error: API GetParmActiveFlag " ); __failure++; }
+    if ( !GetParmActiveFlag( GetParm( pid, "X_Rel_Location", "XForm" ) ) )   { Print( "---> Error: API GetParmActiveFlag " ); __failure++; }
+
+    SetParmVal( pid, "Abs_Or_Relitive_flag", "XForm", ABS );
+    Update();
+
+    if ( !GetParmActiveFlag( GetParm( pid, "X_Location", "XForm" ) ) )       { Print( "---> Error: API GetParmActiveFlag " ); __failure++; }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    # Add Pod Geom
+    pid = AddGeom( "POD", "" )
+
+    # A Geom placed relative to its parent takes its relative location; the absolute one is inactive
+    Update()
+
+    if  GetParmActiveFlag( GetParm( pid, "X_Location", "XForm" ) ) :
+        print( "---> Error: API GetParmActiveFlag " )
+        assert False, "---> Error: API GetParmActiveFlag"
+
+    if  not GetParmActiveFlag( GetParm( pid, "X_Rel_Location", "XForm" ) ) :
+        print( "---> Error: API GetParmActiveFlag " )
+        assert False, "---> Error: API GetParmActiveFlag"
+
+    SetParmVal( pid, "Abs_Or_Relitive_flag", "XForm", ABS )
+    Update()
+
+    if  not GetParmActiveFlag( GetParm( pid, "X_Location", "XForm" ) ) :
+        print( "---> Error: API GetParmActiveFlag " )
+        assert False, "---> Error: API GetParmActiveFlag"
+
+    \endcode
+    \endPythonOnly
+    \param [in] parm_id string Parm ID
+    \return bool True if the Parm is active
+*/
+
+extern bool GetParmActiveFlag( const std::string & parm_id );
+
+/*!
+    \ingroup Parm
+*/
+/*!
     Get the name for the specified Parm
     \forcpponly
     \code{.cpp}
@@ -37634,37 +39723,6 @@ extern void SetParmDescript( const std::string & parm_id, const std::string & de
 */
 
 extern std::string GetParmDescript( const std::string & parm_id );
-
-/*!
-    \ingroup Parm
-*/
-/*!
-    Check whether a Parm is active. Inactive Parms are driven by other inputs (e.g. the
-    absolute placement Parms while a Geom is positioned relative to its parent) and are
-    shown greyed out in the GUI; setting them has no lasting effect.
-    \forcpponly
-    \code{.cpp}
-    string pod_id = AddGeom( "POD" );
-
-    string length = FindParm( pod_id, "Length", "Design" );
-
-    if ( !GetParmActiveFlag( length ) )             { Print( "ERROR: GetParmActiveFlag" ); __failure++; }
-    \endcode
-    \endforcpponly
-    \beginPythonOnly
-    \code{.py}
-    pod_id = AddGeom( "POD" )
-
-    length = FindParm( pod_id, "Length", "Design" )
-
-    assert GetParmActiveFlag( length ), "GetParmActiveFlag: Length should be active"
-    \endcode
-    \endPythonOnly
-    \param [in] parm_id string Parm ID
-    \return bool True if the Parm is active
-*/
-
-extern bool GetParmActiveFlag( const std::string & parm_id );
 
 /*!
     \ingroup Parm
@@ -38933,7 +40991,7 @@ extern void AddFitModelTargetPtsFixedU( const std::string & geom_id, int surf_in
     \param [in] geom_id string Geom ID of the surface the points are matched to
     \param [in] surf_indx int Index of the surface of that Geom, from 0 to GetNumTotalSurfs() - 1
     \param [in] pt_vec vector<vec3d> Points to be matched, in model coordinates
-    \param [in] u_vec vector<double> U surface coordinate in [0, 1] for each point, same length as pt_vec
+    \param [in] u_vec vector\<double\> U surface coordinate in [0, 1] for each point, same length as pt_vec
 */
 
 extern void AddFitModelTargetPtsFixedUs( const std::string & geom_id, int surf_indx, const std::vector < vec3d > & pt_vec, const std::vector < double > & u_vec );
@@ -39040,7 +41098,7 @@ extern void AddFitModelTargetPtsFixedW( const std::string & geom_id, int surf_in
     \param [in] geom_id string Geom ID of the surface the points are matched to
     \param [in] surf_indx int Index of the surface of that Geom, from 0 to GetNumTotalSurfs() - 1
     \param [in] pt_vec vector<vec3d> Points to be matched, in model coordinates
-    \param [in] w_vec vector<double> W surface coordinate in [0, 1] for each point, same length as pt_vec
+    \param [in] w_vec vector\<double\> W surface coordinate in [0, 1] for each point, same length as pt_vec
 */
 
 extern void AddFitModelTargetPtsFixedWs( const std::string & geom_id, int surf_indx, const std::vector < vec3d > & pt_vec, const std::vector < double > & w_vec );
@@ -39156,8 +41214,8 @@ extern void AddFitModelTargetPtsFixedUW( const std::string & geom_id, int surf_i
     \param [in] geom_id string Geom ID of the surface the points are matched to
     \param [in] surf_indx int Index of the surface of that Geom, from 0 to GetNumTotalSurfs() - 1
     \param [in] pt_vec vector<vec3d> Points to be matched, in model coordinates
-    \param [in] u_vec vector<double> U surface coordinate in [0, 1] for each point, same length as pt_vec
-    \param [in] w_vec vector<double> W surface coordinate in [0, 1] for each point, same length as pt_vec
+    \param [in] u_vec vector\<double\> U surface coordinate in [0, 1] for each point, same length as pt_vec
+    \param [in] w_vec vector\<double\> W surface coordinate in [0, 1] for each point, same length as pt_vec
 */
 
 extern void AddFitModelTargetPtsFixedUWs( const std::string & geom_id, int surf_indx, const std::vector < vec3d > & pt_vec, const std::vector < double > & u_vec, const std::vector < double > & w_vec );
@@ -40207,7 +42265,7 @@ extern std::string GetFitModelVar( int index );
     \endcode
     \endPythonOnly
     \sa GetFitModelVar
-    \return vector<string> Parm IDs of every variable
+    \return vector\<string\> Parm IDs of every variable
 */
 
 extern std::vector < std::string > GetFitModelVarVec();
@@ -45330,6 +47388,7 @@ extern void RemoveAllGroupSettings( const std::string &mid );
 */
 /*!
     Set the parameters, values, and curve type of a propeller blade curve (P Curve)
+    For a Linear or PCHIP curve, a point listed twice in a row with the same parameter and value makes a corner there.
     \forcpponly
     \code{.cpp}
     string prop_id = AddGeom( "PROP" );
@@ -45757,6 +47816,76 @@ extern void ApproximateAllPropellerPCurves( const std::string & geom_id );
 extern void ResetPropellerThickness( const std::string & geom_id );
 
 /*!
+    \ingroup Geom
+*/
+/*!
+    Replace a propeller's cross sections, blade curves, pitch and rotation with a starting design, the
+    way the Preset Set button on the Prop screen does.  The Y rotation is set in the frame the propeller
+    is placed in, relative or absolute.  The cross sections are made anew, so links to the old ones'
+    parameters are lost.  Every other parameter keeps its value, so a preset is meant for a new propeller.
+    PROP_PRESET_PROPELLER restores the default propeller, with Y rotation 0.  PROP_PRESET_HELICOPTER
+    gives a helicopter main rotor: NACA 0012 sections, constant chord, linear twist, the pitch driven
+    by Feather, and Y rotation 90 so the thrust points up.
+    PROP_PRESET_HELICOPTER also sets PsiRef 270, so that psi = 0 lies over the tail.
+    The geometry reflects the change after the next Update.
+    \forcpponly
+    \code{.cpp}
+    string prop_id = AddGeom( "PROP", "" );
+
+    InitPropPreset( prop_id, PROP_PRESET_HELICOPTER );
+
+    Update();
+
+    // The rotor blade has one section at the root and one at the tip.
+    string xsec_surf = GetXSecSurf( prop_id, 0 );
+
+    if ( GetNumXSec( xsec_surf ) != 2 )
+    {
+        Print( "ERROR: InitPropPreset did not rebuild the sections" );
+        __failure++;
+    }
+
+    if ( GetParmVal( prop_id, "PsiRef", "Articulation" ) != 270.0 )
+    {
+        Print( "ERROR: InitPropPreset did not set PsiRef" );
+        __failure++;
+    }
+
+    if ( GetParmVal( prop_id, "Y_Rel_Rotation", "XForm" ) != 90.0 )
+    {
+        Print( "ERROR: InitPropPreset did not turn the rotor thrust up" );
+        __failure++;
+    }
+
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    prop_id = AddGeom( "PROP", "" )
+
+    InitPropPreset( prop_id, PROP_PRESET_HELICOPTER )
+
+    Update()
+
+    # The rotor blade has one section at the root and one at the tip.
+    xsec_surf = GetXSecSurf( prop_id, 0 )
+
+    assert GetNumXSec( xsec_surf ) == 2, "InitPropPreset did not rebuild the sections"
+
+    assert GetParmVal( prop_id, "PsiRef", "Articulation" ) == 270.0, "InitPropPreset did not set PsiRef"
+
+    assert GetParmVal( prop_id, "Y_Rel_Rotation", "XForm" ) == 90.0, "InitPropPreset did not turn the rotor thrust up"
+
+    \endcode
+    \endPythonOnly
+    \sa PROP_PRESETS
+    \param [in] geom_id string Propeller Geom ID
+    \param [in] preset int Preset enum (see PROP_PRESETS)
+*/
+
+extern void InitPropPreset( const std::string & geom_id, int preset );
+
+/*!
     \ingroup PCurve
 */
 /*!
@@ -45877,6 +48006,135 @@ extern void ResetPropellerThickness( const std::string & geom_id );
     */
 
 extern void ResetPropellerThicknessCurve( const std::string & geom_id );
+
+/*!
+    \ingroup Geom
+*/
+/*!
+    Get the matrix that places one blade of a propeller, or of a Clone of one, at a rotation angle.  It maps a
+    point of the blade as built -- in the propeller's own axes, before the blade is turned to its azimuth, rotated,
+    preconed or moved by any hinge -- to where that point sits in the model at the given rotation angle, after the
+    Geom's own placement and the given symmetric copy.
+
+    The rotation angle plays the part of Rotate, so it is psi, the azimuth of blade 1 from PsiRef, and may be any
+    value, not just one within Rotate's limits.  Harmonic blade motion is evaluated at it.  Rotate itself and the
+    propeller's geometry are left alone.  The blades, their hinges and the symmetric copies are those of the last
+    Update, and the hinge angles are read as they stand, so call Update after changing the propeller.
+
+    A program that moves its own mesh of the blades with time asks for the matrix at each step.  GetPropBladeMotionXForm
+    gives the motion from where the blade sits at psi = 0 instead, for a mesh made around the placed blade.
+    \forcpponly
+    \code{.cpp}
+    // A two-bladed propeller
+    string pid = AddGeom( "PROP" );
+    SetParmVal( FindParm( pid, "NumBlade", "Design" ), 2 );
+    Update();
+
+    // Blade 2 at psi = 0 sits where blade 1 sits half a turn later.
+    Matrix4d a = GetPropBladeXForm( pid, 1, 0, 0.0 );
+    Matrix4d b = GetPropBladeXForm( pid, 0, 0, 180.0 );
+
+    vec3d pa = a.xform( vec3d( 0.1, 2.0, 0.3 ) );
+    vec3d pb = b.xform( vec3d( 0.1, 2.0, 0.3 ) );
+
+    if ( abs( pa.x() - pb.x() ) > 1e-9 || abs( pa.y() - pb.y() ) > 1e-9 || abs( pa.z() - pb.z() ) > 1e-9 )
+    {
+        Print( "ERROR: GetPropBladeXForm did not place blade 2 where blade 1 goes half a turn later" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    # A two-bladed propeller
+    pid = AddGeom( "PROP" )
+    SetParmVal( FindParm( pid, "NumBlade", "Design" ), 2 )
+    Update()
+
+    # Blade 2 at psi = 0 sits where blade 1 sits half a turn later.
+    a = GetPropBladeXForm( pid, 1, 0, 0.0 )
+    b = GetPropBladeXForm( pid, 0, 0, 180.0 )
+
+    pa = a.xform( vec3d( 0.1, 2.0, 0.3 ) )
+    pb = b.xform( vec3d( 0.1, 2.0, 0.3 ) )
+
+    assert abs( pa.x() - pb.x() ) < 1e-9 and abs( pa.y() - pb.y() ) < 1e-9 and abs( pa.z() - pb.z() ) < 1e-9, "GetPropBladeXForm did not place blade 2 where blade 1 goes half a turn later"
+
+    \endcode
+    \endPythonOnly
+    \sa GetPropBladeMotionXForm
+    \param [in] geom_id string ID of a propeller, or of a Clone of one
+    \param [in] blade_index int Index of the blade, from 0 to the number of blades - 1; the blade's main surface index
+    \param [in] symm_index int Index of the symmetric copy, from 0 to the number of symmetric copies - 1, numbered as DegenGeom's sym_copy_index
+    \param [in] rotate double Rotation angle psi (degrees), any value
+    \return Matrix4d From the blade as built to where it sits in the model, or the identity on an error
+*/
+
+extern Matrix4d GetPropBladeXForm( const std::string & geom_id, int blade_index, int symm_index, double rotate );
+
+/*!
+    \ingroup Geom
+*/
+/*!
+    Get the matrix that moves one blade of a propeller, or of a Clone of one, from where it sits at psi = 0 to where
+    it sits at a rotation angle.  It maps a point of the blade as placed in the model with the rotation angle zero to
+    where that point sits at the given rotation angle, the given symmetric copy throughout.  It is
+    GetPropBladeXForm at the angle times the inverse of GetPropBladeXForm at zero.
+
+    This suits a mesh made around the blade as the model places it at psi = 0 -- one exported from OpenVSP, or a
+    structured overset mesh grown around one blade -- moved with time by a program that knows psi at each step.  The
+    rotation angle may be any value, and harmonic blade motion is evaluated at it, so the motion carries the blade's
+    flap, lag and feather as well as its rotation.
+    \forcpponly
+    \code{.cpp}
+    string pid = AddGeom( "PROP" );
+    SetParmVal( FindParm( pid, "FlapAngle", "Articulation" ), 5.0 );
+    Update();
+
+    // Move a point of blade 1 from psi = 0 to psi = 60, then turn the propeller there.
+    vec3d p0 = CompPnt01( pid, 0, 0.5, 0.25 );
+    Matrix4d m = GetPropBladeMotionXForm( pid, 0, 0, 60.0 );
+    vec3d p = m.xform( p0 );
+
+    SetParmVal( FindParm( pid, "Rotate", "Design" ), 60.0 );
+    Update();
+    vec3d want = CompPnt01( pid, 0, 0.5, 0.25 );
+
+    if ( abs( p.x() - want.x() ) > 1e-9 || abs( p.y() - want.y() ) > 1e-9 || abs( p.z() - want.z() ) > 1e-9 )
+    {
+        Print( "ERROR: GetPropBladeMotionXForm did not move the blade where Rotate puts it" );
+        __failure++;
+    }
+    \endcode
+    \endforcpponly
+    \beginPythonOnly
+    \code{.py}
+    pid = AddGeom( "PROP" )
+    SetParmVal( FindParm( pid, "FlapAngle", "Articulation" ), 5.0 )
+    Update()
+
+    # Move a point of blade 1 from psi = 0 to psi = 60, then turn the propeller there.
+    p0 = CompPnt01( pid, 0, 0.5, 0.25 )
+    m = GetPropBladeMotionXForm( pid, 0, 0, 60.0 )
+    p = m.xform( p0 )
+
+    SetParmVal( FindParm( pid, "Rotate", "Design" ), 60.0 )
+    Update()
+    want = CompPnt01( pid, 0, 0.5, 0.25 )
+
+    assert abs( p.x() - want.x() ) < 1e-9 and abs( p.y() - want.y() ) < 1e-9 and abs( p.z() - want.z() ) < 1e-9, "GetPropBladeMotionXForm did not move the blade where Rotate puts it"
+
+    \endcode
+    \endPythonOnly
+    \sa GetPropBladeXForm
+    \param [in] geom_id string ID of a propeller, or of a Clone of one
+    \param [in] blade_index int Index of the blade, from 0 to the number of blades - 1; the blade's main surface index
+    \param [in] symm_index int Index of the symmetric copy, from 0 to the number of symmetric copies - 1, numbered as DegenGeom's sym_copy_index
+    \param [in] rotate double Rotation angle psi (degrees), any value
+    \return Matrix4d From the blade at psi = 0 to the blade at the rotation angle, or the identity on an error
+*/
+
+extern Matrix4d GetPropBladeMotionXForm( const std::string & geom_id, int blade_index, int symm_index, double rotate );
 
 
 //======================== VSPAERO Functions ======================//
@@ -49091,9 +51349,9 @@ extern int GetNumUnsteadyRotorGroups();
     \endcode
     \endPythonOnly
     \sa EXCRES_TYPE
-    \param [in] excresName string Name of the Excressence
-    \param [in] excresType int Excressence type enum (i.e. EXCRESCENCE_PERCENT_GEOM)
-    \param [in] excresVal double Excressence value
+    \param [in] excresName string Name of the Excrescence
+    \param [in] excresType int Excrescence type enum (i.e. EXCRESCENCE_PERCENT_GEOM)
+    \param [in] excresVal double Excrescence value
 */
 
 extern void AddExcrescence(const std::string & excresName, const int & excresType, const double & excresVal);
@@ -49155,7 +51413,7 @@ extern void AddExcrescence(const std::string & excresName, const int & excresTyp
 
     \endcode
     \endPythonOnly
-    \param [in] index int Index of the Excressence to delete
+    \param [in] index int Index of the Excrescence to delete
 */
 
 /*!
@@ -49303,7 +51561,7 @@ extern void DeleteExcrescence(const int & index);
     \ingroup ParasiteDrag
 */
 /*!
-    Update any reference geometry, atmospheric properties, excressences, etc. in the Parasite Drag Tool
+    Update any reference geometry, atmospheric properties, excrescences, etc. in the Parasite Drag Tool
     \forcpponly
     \code{.cpp}
     string pid = AddGeom( "POD" );
@@ -52011,8 +54269,8 @@ extern void ConvertEtatoU( const std::string &geom_id, const double &eta, double
     \endPythonOnly
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] u_in_vec vector<double> Input vector of U (0 - 1) surface coordinates
-    \param [in] w_in_vec vector<double> Input vector of W (0 - 1) surface coordinates
+    \param [in] u_in_vec vector\<double\> Input vector of U (0 - 1) surface coordinates
+    \param [in] w_in_vec vector\<double\> Input vector of W (0 - 1) surface coordinates
     \return vector\<vec3d\> Vector of 3D coordinate points
 */
 
@@ -52098,8 +54356,8 @@ extern std::vector < vec3d > CompVecPnt01(const std::string &geom_id, const int 
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
     \param [in] degen_type int Type of degen surface (0-S, 1-V, 2-H, 3-C)
-    \param [in] u_in_vec vector<double> Input vector of U (0 - 1) surface coordinates
-    \param [in] w_in_vec vector<double> Input vector of W (0 - 1) surface coordinates
+    \param [in] u_in_vec vector\<double\> Input vector of U (0 - 1) surface coordinates
+    \param [in] w_in_vec vector\<double\> Input vector of W (0 - 1) surface coordinates
     \return vector\<vec3d\> Vector of 3D coordinate points
 */
 
@@ -52166,8 +54424,8 @@ extern std::vector < vec3d > CompVecDegenPnt01(const std::string &geom_id, const
     \endPythonOnly
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] us vector<double> Input vector of U (0 - 1) surface coordinates
-    \param [in] ws vector<double> Input vector of W (0 - 1) surface coordinates
+    \param [in] us vector\<double\> Input vector of U (0 - 1) surface coordinates
+    \param [in] ws vector\<double\> Input vector of W (0 - 1) surface coordinates
     \return vector\<vec3d\> Vector of 3D normal vectors
 */
 
@@ -52276,8 +54534,8 @@ extern std::vector < vec3d > CompVecNorm01(const std::string &geom_id, const int
     \endPythonOnly
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] us vector<double> Input vector of U (0 - 1) surface coordinates
-    \param [in] ws vector<double> Input vector of W (0 - 1) surface coordinates
+    \param [in] us vector\<double\> Input vector of U (0 - 1) surface coordinates
+    \param [in] ws vector\<double\> Input vector of W (0 - 1) surface coordinates
     \param [out] k1_out_vec vector<double> Output vector of maximum principal curvatures
     \param [out] k2_out_vec vector<double> Output vector of minimum principal curvatures
     \param [out] ka_out_vec vector<double> Output vector of mean curvatures
@@ -52506,8 +54764,8 @@ extern void ProjVecPnt01(const std::string &geom_id, const int &surf_indx, const
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
     \param [in] pts vector<vec3d> Input vector of 3D coordinate points
-    \param [in] u0s vector<double> Input vector of U (0 - 1) surface coordinate guesses
-    \param [in] w0s vector<double> Input vector of W (0 - 1) surface coordinate guesses
+    \param [in] u0s vector\<double\> Input vector of U (0 - 1) surface coordinate guesses
+    \param [in] w0s vector\<double\> Input vector of W (0 - 1) surface coordinate guesses
     \param [out] u_out_vec vector<double> Output vector of the closest U (0 - 1) surface coordinate for each 3D input point
     \param [out] w_out_vec vector<double> Output vector of the closest W (0 - 1) surface coordinate for each 3D input point
     \param [out] d_out_vec vector<double> Output array of distances for each 3D point and the closest point of the surface
@@ -52804,8 +55062,8 @@ extern void AxisProjVecPnt01(const std::string &geom_id, const int &surf_indx, c
     \param [in] surf_indx int Main surface index from the parent Geom
     \param [in] iaxis int Axis direction to project point along (X_DIR, Y_DIR, or Z_DIR)
     \param [in] pts vector<vec3d> Input vector of 3D coordinate points
-    \param [in] u0s vector<double> Input vector of U (0 - 1) surface coordinate guesses
-    \param [in] w0s vector<double> Input vector of W (0 - 1) surface coordinate guesses
+    \param [in] u0s vector\<double\> Input vector of U (0 - 1) surface coordinate guesses
+    \param [in] w0s vector\<double\> Input vector of W (0 - 1) surface coordinate guesses
     \param [out] u_out_vec vector<double> Output vector of the closest U (0 - 1) surface coordinate for each 3D input point
     \param [out] w_out_vec vector<double> Output vector of the closest W (0 - 1) surface coordinate for each 3D input point
     \param [out] d_out_vec vector<double> Output vector of axis distances for each 3D point and the projected point of the surface
@@ -52991,9 +55249,9 @@ extern std::vector < bool > VecInsideSurf( const std::string &geom_id, const int
     \endPythonOnly
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] r_in_vec vector<double> Input vector of R (0 - 1.0) volume coordinates
-    \param [in] s_in_vec vector<double> Input vector of S (0 - 1.0) volume coordinates
-    \param [in] t_in_vec vector<double> Input vector of T (0 - 1.0) volume coordinates
+    \param [in] r_in_vec vector\<double\> Input vector of R (0 - 1.0) volume coordinates
+    \param [in] s_in_vec vector\<double\> Input vector of S (0 - 1.0) volume coordinates
+    \param [in] t_in_vec vector\<double\> Input vector of T (0 - 1.0) volume coordinates
     \return vector\<vec3d\> Vector of 3D coordinate points
 */
 
@@ -53190,9 +55448,9 @@ extern void FindRSTVec( const std::string &geom_id, const int &surf_indx, const 
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
     \param [in] pts vector<vec3d> Input vector of 3D coordinate points
-    \param [in] r0s vector<double> Input vector of U (0 - 1.0) volume coordinate guesses
-    \param [in] s0s vector<double> Input vector of S (0 - 1.0) volume coordinate guesses
-    \param [in] t0s vector<double> Input vector of T (0 - 1.0) volume coordinate guesses
+    \param [in] r0s vector\<double\> Input vector of U (0 - 1.0) volume coordinate guesses
+    \param [in] s0s vector\<double\> Input vector of S (0 - 1.0) volume coordinate guesses
+    \param [in] t0s vector\<double\> Input vector of T (0 - 1.0) volume coordinate guesses
     \param [out] r_out_vec vector<double> Output vector of the closest R (0 - 1.0) volume coordinate for each 3D input point
     \param [out] s_out_vec vector<double> Output vector of the closest S (0 - 1.0) volume coordinate for each 3D input point
     \param [out] t_out_vec vector<double> Output vector of the closest T (0 - 1.0) volume coordinate for each 3D input point
@@ -53274,9 +55532,9 @@ extern void FindRSTVecGuess( const std::string &geom_id, const int &surf_indx, c
     \sa ConvertLMNtoRSTVec, ConvertRSTtoLMN, ConvertLMNtoRST
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] r_vec vector<double> Input vector of R (0 - 1) volumetric coordinate
-    \param [in] s_vec vector<double> Input vector of S (0 - 1) volumetric coordinate
-    \param [in] t_vec vector<double> Input vector of T (0 - 1) volumetric coordinate
+    \param [in] r_vec vector\<double\> Input vector of R (0 - 1) volumetric coordinate
+    \param [in] s_vec vector\<double\> Input vector of S (0 - 1) volumetric coordinate
+    \param [in] t_vec vector\<double\> Input vector of T (0 - 1) volumetric coordinate
     \param [out] l_out_vec vector<double> Output vector of L (0 - 1) linear volumetric coordinate
     \param [out] m_out_vec vector<double> Output vector of M (0 - 1) linear volumetric coordinate
     \param [out] n_out_vec vector<double> Output vector of N (0 - 1) linear volumetric coordinate
@@ -53393,9 +55651,9 @@ extern void ConvertRSTtoLMNVec( const std::string &geom_id, const int &surf_indx
     \sa ConvertRSTtoLMNVec, ConvertRSTtoLMN, ConvertLMNtoRST
     \param [in] geom_id string Parent Geom ID
     \param [in] surf_indx int Main surface index from the parent Geom
-    \param [in] l_vec vector<double> Input vector of L (0 - 1) linear volumetric coordinate
-    \param [in] m_vec vector<double> Input vector of M (0 - 1) linear volumetric coordinate
-    \param [in] n_vec vector<double> Input vector of N (0 - 1) linear volumetric coordinate
+    \param [in] l_vec vector\<double\> Input vector of L (0 - 1) linear volumetric coordinate
+    \param [in] m_vec vector\<double\> Input vector of M (0 - 1) linear volumetric coordinate
+    \param [in] n_vec vector\<double\> Input vector of N (0 - 1) linear volumetric coordinate
     \param [out] r_out_vec vector<double> Output vector of R (0 - 1) volumetric coordinate
     \param [out] s_out_vec vector<double> Output vector of S (0 - 1) volumetric coordinate
     \param [out] t_out_vec vector<double> Output vector of T (0 - 1) volumetric coordinate
@@ -55120,8 +57378,9 @@ extern void DeleteAllProbes();
     \ingroup Geom
 */
 /*!
-    Copy the airfoil of a wing section to the airfoil clipboard.  This is a separate clipboard from
-    the one CopyXSec uses, so an airfoil can be moved without carrying the section geometry with it.
+    Copy the airfoil of a wing section to the XSecCurve clipboard, as CopyXSecCurve does, so an airfoil
+    can be moved without carrying the section geometry with it.  Copying replaces the cross-section
+    clipboard of CopyXSec.
     \forcpponly
     \code{.cpp}
     string wid = AddGeom( "WING" );
@@ -55256,7 +57515,7 @@ extern void CopyAirfoilByID( const std::string & xsec_id );
     \ingroup Geom
 */
 /*!
-    Paste the airfoil clipboard onto a wing section
+    Paste the XSecCurve clipboard onto a wing section, as PasteXSecCurve does
     \forcpponly
     \code{.cpp}
     string wid = AddGeom( "WING" );
@@ -58114,7 +60373,7 @@ extern void AddAdvLink( const std::string & name );
     \ingroup AdvancedLink
 */
 /*!
-    Add an input variable to an advanced link
+    Add an input variable to an advanced link.  A Parm may be used only once in a link, as an input or an output.
     \forcpponly
     \code{.cpp}
 
@@ -58194,7 +60453,7 @@ extern void AddAdvLinkInput( int index, const std::string & parm_id, const std::
     \ingroup AdvancedLink
 */
 /*!
-    Add an output variable to an advanced link
+    Add an output variable to an advanced link.  A Parm may be used only once in a link, as an input or an output.
     \forcpponly
     \code{.cpp}
 
@@ -59575,9 +61834,9 @@ extern void ReadAdvLinkCodeFile( int index, const std::string & file_name );
     \ingroup AdvancedLink
 */
 /*!
-    Sort the input variables of an advanced link into alphabetical order by variable name.  Inputs
-    are otherwise kept in the order they were added, which is rarely the order that reads well once
-    a link has grown.
+    Sort the input variables of an advanced link by variable name, in natural order: a run of digits
+    is compared by its value, so x2 comes before x10.  Inputs are otherwise kept in the order they
+    were added, which is rarely the order that reads well once a link has grown.
     \forcpponly
     \code{.cpp}
 
@@ -59689,7 +61948,8 @@ extern void SortAdvLinkInputsCGP( int index );
     \ingroup AdvancedLink
 */
 /*!
-    Sort the output variables of an advanced link into alphabetical order by variable name.
+    Sort the output variables of an advanced link by variable name, in natural order: a run of digits
+    is compared by its value, so y2 comes before y10.
     \forcpponly
     \code{.cpp}
 

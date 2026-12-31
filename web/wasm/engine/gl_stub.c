@@ -28,6 +28,7 @@ void glBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlp
 void glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {  }
 void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data) {  }
 void glCallLists(GLsizei n, GLenum type, const GLvoid *lists) {  }
+GLenum glCheckFramebufferStatus(GLenum target) { return 0; }
 void glClear(GLbitfield mask) {  }
 void glClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha) {  }
 void glClearDepth(GLclampd depth) {  }
@@ -37,6 +38,7 @@ void glColor3f(GLfloat red, GLfloat green, GLfloat blue) {  }
 void glColor3ub(GLubyte red, GLubyte green, GLubyte blue) {  }
 void glColor4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {  }
 void glColor4ub(GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha) {  }
+void glColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha) {  }
 void glColorMaterial(GLenum face, GLenum mode) {  }
 void glColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *ptr) {  }
 void glCompileShader(GLuint shader) {  }
@@ -45,8 +47,10 @@ GLuint glCreateProgram(void) { return ++stub_next_id; }
 GLuint glCreateShader(GLenum type) { (void)type; return ++stub_next_id; }
 void glCullFace(GLenum mode) {  }
 void glDeleteBuffers(GLsizei n, const GLuint *buffers) {  }
+void glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {  }
 void glDeleteLists(GLuint list, GLsizei range) {  }
 void glDeleteProgram(GLuint program) {  }
+void glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers) {  }
 void glDeleteShader(GLuint shader) {  }
 void glDeleteTextures(GLsizei n, const GLuint *textures) {  }
 void glDepthFunc(GLenum func) {  }
@@ -62,6 +66,7 @@ void glEnable(GLenum cap) {  }
 void glEnableClientState(GLenum cap) {  }
 void glEnd(void) {  }
 void glEvalMesh2(GLenum mode, GLint i1, GLint i2, GLint j1, GLint j2) {  }
+void glFeedbackBuffer(GLsizei size, GLenum type, GLfloat *buffer) {  }
 void glFlush(void) {  }
 void glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer) {  }
 void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level) {  }
@@ -70,6 +75,7 @@ void glGenBuffers(GLsizei n, GLuint *buffers) { stub_gen(n, buffers); }
 void glGenFramebuffers(GLsizei n, GLuint *framebuffers) { stub_gen(n, framebuffers); }
 void glGenRenderbuffers(GLsizei n, GLuint *renderbuffers) { stub_gen(n, renderbuffers); }
 void glGenTextures(GLsizei n, GLuint *textures) { stub_gen(n, textures); }
+void glGetBooleanv(GLenum pname, GLboolean *params) {  }
 void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *data) {  }
 void glGetDoublev(GLenum pname, GLdouble *params) { stub_fill_d(pname, params); }
 void glGetFloatv(GLenum pname, GLfloat *params) { stub_fill_f(pname, params); }
@@ -81,6 +87,7 @@ void glGetShaderiv(GLuint shader, GLenum pname, GLint *params) { (void)shader; (
 const GLubyte * glGetString(GLenum name) { static const GLubyte s[] = "WebVSP (no OpenGL)"; (void)name; return s; }
 void glGetTexLevelParameteriv(GLenum target, GLint level, GLenum pname, GLint *params) { (void)target; (void)level; (void)pname; if (params) *params = 0; }
 GLint glGetUniformLocation(GLuint program, const GLchar *name) { (void)program; (void)name; return 0; }
+GLboolean glIsEnabled(GLenum cap) { return 0; }
 void glLightfv(GLenum light, GLenum pname, const GLfloat *params) {  }
 void glLineStipple(GLint factor, GLushort pattern) {  }
 void glLineWidth(GLfloat width) {  }
@@ -97,6 +104,7 @@ void glNormal3d(GLdouble nx, GLdouble ny, GLdouble nz) {  }
 void glNormal3dv(const GLdouble *v) {  }
 void glNormalPointer(GLenum type, GLsizei stride, const GLvoid *ptr) {  }
 void glOrtho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble near_val, GLdouble far_val) {  }
+void glPassThrough(GLfloat token) {  }
 void glPixelStorei(GLenum pname, GLint param) {  }
 void glPointSize(GLfloat size) {  }
 void glPolygonMode(GLenum face, GLenum mode) {  }
@@ -114,6 +122,7 @@ void glReadBuffer(GLenum mode) {  }
 void glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels) {  }
 void glRectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2) {  }
 void glRecti(GLint x1, GLint y1, GLint x2, GLint y2) {  }
+GLint glRenderMode(GLenum mode) { return 0; }
 void glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height) {  }
 void glRotated(GLdouble angle, GLdouble x, GLdouble y, GLdouble z) {  }
 void glScaled(GLdouble x, GLdouble y, GLdouble z) {  }

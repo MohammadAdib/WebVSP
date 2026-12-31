@@ -11,6 +11,10 @@
 #include "VspUtil.h"
 #include "IDMgr.h"
 #include "ResultsMgr.h"
+#include "ParmContainer.h"
+#include "StringUtil.h"
+
+#include <algorithm>
 
 using std::map;
 using std::string;
@@ -21,10 +25,11 @@ using std::unordered_map;
 ParmMgrSingleton::ParmMgrSingleton()
 {
     m_NumParmChanges = 0;
+    m_ListingStamp = 0;
     m_ChangeCnt = 0;
     m_LastUndoFlag = false;
+    m_LastUndoPushed = false;
     m_LastReset = "";
-    m_DirtyFlag = true;
 }
 
 //==== Add Parm To Map ====//
@@ -52,8 +57,6 @@ bool ParmMgrSingleton::AddParm( Parm* p  )
     m_ParmMap[id] = p;
     AttributeMgr.RegisterCollID( m_ParmMap[id]->GetAttrCollection()->GetID(), m_ParmMap[id]->GetAttrCollection() );
 
-    m_DirtyFlag = true;
-
     return true;
 }
 
@@ -70,8 +73,6 @@ void ParmMgrSingleton::RemoveParm( Parm* p  )
         m_NumParmChanges++;
         m_ParmMap.erase( iter );
     }
-
-    m_DirtyFlag = true;
 }
 
 //==== Add Parm Container To Map ====//
@@ -83,8 +84,6 @@ void ParmMgrSingleton::AddParmContainer( ParmContainer* pc  )
         m_ParmContainerMap[pc->GetID()] = pc;
         AttributeMgr.RegisterCollID( pc->GetAttrCollection()->GetID(), pc->GetAttrCollection() );
     }
-
-    m_DirtyFlag = true;
 }
 
 //==== Remove Parm Container From Map ====//
@@ -103,8 +102,6 @@ void ParmMgrSingleton::RemoveParmContainer( ParmContainer* pc  )
         m_NumParmChanges++;
         m_ParmContainerMap.erase( iter );
     }
-
-    m_DirtyFlag = true;
 }
 
 //==== Find Parm GivenID ====//
@@ -205,6 +202,242 @@ bool ParmMgrSingleton::ValidateParmContainerMap()
     return pass;
 }
 
+//==== Every Live Container ====//
+void ParmMgrSingleton::GetAllParmContainers( vector< ParmContainer* > & container_vec ) const
+{
+    container_vec.reserve( container_vec.size() + m_ParmContainerMap.size() );
+
+    unordered_map< string, ParmContainer* >::const_iterator iter;
+    for ( iter = m_ParmContainerMap.begin(); iter != m_ParmContainerMap.end(); ++iter )
+    {
+        container_vec.push_back( iter->second );
+    }
+}
+
+//==== Move A Container From One Parent's Children To Another's ====//
+void ParmMgrSingleton::ParentContainerChanged( ParmContainer* pc, const string & old_parent_id,
+                                               const string & new_parent_id )
+{
+    if ( !pc || old_parent_id == new_parent_id )
+    {
+        return;
+    }
+
+    if ( !old_parent_id.empty() )
+    {
+        unordered_map< string, vector< ParmContainer* > >::iterator iter = m_ChildContainerMap.find( old_parent_id );
+        if ( iter != m_ChildContainerMap.end() )
+        {
+            // From the back, where the newest is, keeping the order; once, as it is there once.
+            vector< ParmContainer* > & children = iter->second;
+            for ( int i = ( int )children.size() - 1; i >= 0; i-- )
+            {
+                if ( children[i] == pc )
+                {
+                    children.erase( children.begin() + i );
+                    break;
+                }
+            }
+            if ( children.empty() )
+            {
+                m_ChildContainerMap.erase( iter );
+            }
+        }
+    }
+
+    if ( !new_parent_id.empty() )
+    {
+        m_ChildContainerMap[ new_parent_id ].push_back( pc );
+    }
+
+    // What is listed under the containers above both parents has changed.
+    m_NumParmChanges++;
+}
+
+//==== The Key A Parm Is Found Under By Name ====//
+static string NameKey( const string & name, const string & group_name )
+{
+    string key = name;
+    key += '\x1f';
+    key += group_name;
+    return key;
+}
+
+//==== The Listing Of The Parms Under A Container ====//
+const ParmListing & ParmMgrSingleton::GetListing( ParmContainer* pc )
+{
+    static const ParmListing none;
+    if ( !pc )
+    {
+        return none;
+    }
+
+    if ( m_ListingStamp != m_NumParmChanges )
+    {
+        m_ListingMap.clear();
+        m_ListingStamp = m_NumParmChanges;
+    }
+
+    unordered_map< string, ParmListing >::iterator iter = m_ListingMap.find( pc->GetID() );
+    if ( iter != m_ListingMap.end() )
+    {
+        return iter->second;
+    }
+
+    ParmListing & listing = m_ListingMap[ pc->GetID() ];
+
+    vector< string > parm_ids;
+    pc->GetParmIDsUnder( parm_ids );
+
+    //==== Each group's Parms, as ( ID, name ), in the order of the walk ====//
+    unordered_map< string, vector< std::pair< string, string > > > groups;
+    for ( int i = 0; i < ( int )parm_ids.size(); i++ )
+    {
+        Parm* p = FindParm( parm_ids[i] );
+        if ( p )
+        {
+            string group_name = p->GetDisplayGroupName();
+            if ( groups.find( group_name ) == groups.end() )
+            {
+                listing.m_GroupNames.push_back( group_name );
+            }
+            groups[ group_name ].push_back( std::pair< string, string >( parm_ids[i], p->GetName() ) );
+
+            // The first in the walk keeps the key.
+            listing.m_FirstByKey.insert( std::pair< string, string >( NameKey( p->GetName(), group_name ), parm_ids[i] ) );
+        }
+    }
+
+    std::sort( listing.m_GroupNames.begin(), listing.m_GroupNames.end(), []( const string & a, const string & b )
+    {
+        return StringUtil::natural_compare( a, b ) < 0;
+    } );
+
+    //==== Sorted by name; Parms that share a name keep the order of the walk ====//
+    unordered_map< string, vector< std::pair< string, string > > >::iterator giter;
+    for ( giter = groups.begin(); giter != groups.end(); ++giter )
+    {
+        std::stable_sort( giter->second.begin(), giter->second.end(), ParmNameCompare );
+
+        vector< string > & ids = listing.m_GroupParmIDs[ giter->first ];
+        for ( int i = 0; i < ( int )giter->second.size(); i++ )
+        {
+            ids.push_back( giter->second[i].first );
+        }
+    }
+
+    return listing;
+}
+
+//==== Find A Parm By Name Among A Container's And Those Below It ====//
+string ParmMgrSingleton::FindParmUnder( ParmContainer* pc, const string & name, const string & group_name )
+{
+    if ( !pc )
+    {
+        return string();
+    }
+
+    const ParmListing & listing = GetListing( pc );
+    unordered_map< string, string >::const_iterator iter = listing.m_FirstByKey.find( NameKey( name, group_name ) );
+    if ( iter != listing.m_FirstByKey.end() )
+    {
+        return iter->second;
+    }
+
+    string id = pc->FindParm( name, group_name );
+    if ( !id.empty() )
+    {
+        return id;
+    }
+
+    //==== The Group Names Kept In The Containers Directly Below, Such As A Subsurface's Curve's ====//
+    const vector< ParmContainer* > & children = GetChildContainers( pc->GetID() );
+    for ( int i = 0 ; i < ( int )children.size() ; i++ )
+    {
+        if ( children[i]->GetListedFlag() )
+        {
+            id = children[i]->FindParm( name, group_name );
+            if ( !id.empty() )
+            {
+                return id;
+            }
+        }
+    }
+    return id;
+}
+
+const vector< ParmContainer* > & ParmMgrSingleton::GetChildContainers( const string & id ) const
+{
+    static const vector< ParmContainer* > none;
+
+    unordered_map< string, vector< ParmContainer* > >::const_iterator iter = m_ChildContainerMap.find( id );
+    if ( iter == m_ChildContainerMap.end() )
+    {
+        return none;
+    }
+    return iter->second;
+}
+
+bool ParmMgrSingleton::ValidateChildContainerMap()
+{
+    bool pass = true;
+
+    // Every live container with a parent is among that parent's children, once.
+    unordered_map< string, ParmContainer* >::iterator citer;
+    for ( citer = m_ParmContainerMap.begin(); citer != m_ParmContainerMap.end(); ++citer )
+    {
+        ParmContainer* pc = citer->second;
+        if ( !pc || pc->GetParentContainer().empty() )
+        {
+            continue;
+        }
+
+        const vector< ParmContainer* > & children = GetChildContainers( pc->GetParentContainer() );
+        int count = 0;
+        for ( int i = 0; i < ( int )children.size(); i++ )
+        {
+            if ( children[i] == pc )
+            {
+                count++;
+            }
+        }
+        if ( count != 1 )
+        {
+            printf( "Container %s is %d times a child of its parent %s\n", pc->GetID().c_str(), count,
+                    pc->GetParentContainer().c_str() );
+            pass = false;
+        }
+    }
+
+    // Every child kept is live and names that parent.
+    unordered_map< string, vector< ParmContainer* > >::iterator iter;
+    for ( iter = m_ChildContainerMap.begin(); iter != m_ChildContainerMap.end(); ++iter )
+    {
+        if ( iter->second.empty() )
+        {
+            printf( "Parent %s is kept with no children\n", iter->first.c_str() );
+            pass = false;
+        }
+        for ( int i = 0; i < ( int )iter->second.size(); i++ )
+        {
+            ParmContainer* pc = iter->second[i];
+            if ( FindParmContainer( pc->GetID() ) != pc )
+            {
+                printf( "A child of %s is not a live container\n", iter->first.c_str() );
+                pass = false;
+            }
+            else if ( pc->GetParentContainer() != iter->first )
+            {
+                printf( "Container %s is a child of %s but names %s\n", pc->GetID().c_str(), iter->first.c_str(),
+                        pc->GetParentContainer().c_str() );
+                pass = false;
+            }
+        }
+    }
+
+    return pass;
+}
+
 //==== Add Parm To Undo Stack ====//
 void ParmMgrSingleton::AddToUndoStack( Parm* parm_ptr, bool drag_flag )
 {
@@ -213,11 +446,32 @@ void ParmMgrSingleton::AddToUndoStack( Parm* parm_ptr, bool drag_flag )
 
     if ( !drag_flag )
     {
+        m_LastUndoPushed = m_LastUndoFlag;
         if ( m_LastUndoFlag )
             m_ParmUndoStack.push( m_LastUndo );
         m_LastUndo = undo;
         m_LastUndoFlag = true;
     }
+}
+
+//==== Take Back The Last Undo Entry ====//
+void ParmMgrSingleton::DropLastUndo()
+{
+    if ( !m_LastUndoFlag )
+    {
+        return;
+    }
+
+    if ( m_LastUndoPushed && !m_ParmUndoStack.empty() )
+    {
+        m_LastUndo = m_ParmUndoStack.top();
+        m_ParmUndoStack.pop();
+    }
+    else
+    {
+        m_LastUndoFlag = false;
+    }
+    m_LastUndoPushed = false;
 }
 
 //==== Add Parm To Undo Stack ====//
@@ -328,15 +582,6 @@ void ParmMgrSingleton::SwapIDs( const string &aID, const string &bID )
 
         SwapParmAttributes( parm_a, parm_b );
 
-        // Each container finds its Parms by group and name through a map of IDs.
-        if ( parm_a->GetContainer() )
-        {
-            parm_a->GetContainer()->UpdateGroupParmMap();
-        }
-        if ( parm_b->GetContainer() && parm_b->GetContainer() != parm_a->GetContainer() )
-        {
-            parm_b->GetContainer()->UpdateGroupParmMap();
-        }
         IncNumParmChanges();
     }
 }
@@ -351,7 +596,7 @@ void ParmMgrSingleton::GetNames( const string& parm_id, string& container_name,
         parm_name = p->GetName();
         group_name = p->GetDisplayGroupName();
 
-        ParmContainer* pc = p->GetLinkContainer();
+        ParmContainer* pc = p->GetTopContainer();
         if ( pc )
         {
             container_name = pc->GetName();
@@ -372,7 +617,7 @@ void ParmMgrSingleton::GetNames( const string& parm_id, string& container_name,
         group_name = p->GetDisplayGroupName( include_alias );
         group_alias = p->GetGroupAlias();
 
-        ParmContainer* pc = p->GetLinkContainer();
+        ParmContainer* pc = p->GetTopContainer();
         if ( pc )
         {
             container_name = pc->GetName();

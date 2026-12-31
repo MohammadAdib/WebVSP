@@ -14,6 +14,7 @@
 #include "Geom.h"
 #include "WingGeom.h"
 #include "PropGeom.h"
+#include "XSecSurfGeom.h"
 #include "Vehicle.h"
 #include "ParmMgr.h"
 #include "IDMgr.h"
@@ -158,15 +159,21 @@ void SubSurface::SetName( const string& name, bool removeslashes )
     }
 }
 
-void SubSurface::SetDisplaySuffix( int num )
+void SubSurface::SetGroupDisplaySuffixes( unordered_map< string, int > & group_count )
 {
+    // This subsurface's number in each of its groups.
+    unordered_map< string, int > num;
     for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
     {
         Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-
         if ( p )
         {
-            p->SetGroupDisplaySuffix( num );
+            const string & group = p->GetGroupName();
+            if ( num.find( group ) == num.end() )
+            {
+                num[ group ] = ++group_count[ group ];
+            }
+            p->SetGroupDisplaySuffix( num[ group ] );
         }
     }
 }
@@ -851,7 +858,7 @@ void SubSurface::PrepareSplitVec()
 
 SSLineSeg::SSLineSeg()
 {
-    m_TestType = GT;
+    m_TestType = vsp::SS_LINE_TEST_GREATER;
 }
 
 SSLineSeg::~SSLineSeg()
@@ -865,16 +872,16 @@ bool SSLineSeg::Subtag( const vec3d & center ) const
     vec3d line = m_P1 - m_P0;
     vec3d c_prod = cross( line, v0c );
 
-    if ( m_TestType == NO )
+    if ( m_TestType == vsp::SS_LINE_TEST_NONE )
     {
         return false;
     }
 
-    if ( m_TestType == GT && c_prod.z() > 0 )
+    if ( m_TestType == vsp::SS_LINE_TEST_GREATER && c_prod.z() > 0 )
     {
         return true;
     }
-    if ( m_TestType == LT && c_prod.z() < 0 )
+    if ( m_TestType == vsp::SS_LINE_TEST_LESS && c_prod.z() < 0 )
     {
         return true;
     }
@@ -1054,7 +1061,7 @@ SSLine::SSLine( const string& comp_id, int type ) : SubSurface( comp_id, type )
     m_ConstVal.Init( "Const_Line_Value", "SubSurface", this, 0.5, 0, 1 );
     m_ConstVal.SetDescript( "Either the U or V value of the line depending on what constant line type is chosen in [0, 1] basis." );
 
-    m_TestType.Init( "Test_Type", "SubSurface", this, SSLineSeg::GT, SSLineSeg::GT, SSLineSeg::NO );
+    m_TestType.Init( "Test_Type", "SubSurface", this, vsp::SS_LINE_TEST_GREATER, vsp::SS_LINE_TEST_GREATER, vsp::SS_LINE_TEST_NONE );
     m_TestType.SetDescript( "Tag surface as being either greater than or less than const value line" );
 
     m_Val01.Init( "Value_01", "SubSurface", this, true, false, true );
@@ -1321,7 +1328,7 @@ void SSEllipse::Update()
 //////////////////////////////////////////////////////
 
 //====== Constructor =====//
-SSXSecCurve::SSXSecCurve( const string& comp_id, int type ) : SubSurface( comp_id, type )
+SSXSecCurve::SSXSecCurve( const string& comp_id, int type, int curve_type ) : SubSurface( comp_id, type )
 {
     m_CenterU.Init( "Center_U", "SS_XsecCurve", this, 0.5, 0, 1 );
     m_CenterU.SetDescript( "Defines the U location of the curve center" );
@@ -1338,13 +1345,13 @@ SSXSecCurve::SSXSecCurve( const string& comp_id, int type ) : SubSurface( comp_i
     m_PolyFlag = false;
 
     m_XSCurve = nullptr;
-    SetXSecCurveType( vsp::XS_CIRCLE );
+    SetXSecCurveType( curve_type );
 }
 
 //===== Destructor =====//
 SSXSecCurve::~SSXSecCurve()
 {
-
+    delete m_XSCurve;
 }
 
 void SSXSecCurve::Scale( double currentScale )
@@ -1443,6 +1450,8 @@ void SSXSecCurve::SetXSecCurveType( int type )
         m_XSCurve = oldXSCurve;
     }
 
+    NumberCurve();
+
     if ( m_XSCurve )
     {
         Parm* width_parm = ParmMgr.FindParm( m_XSCurve->GetWidthParmID() );
@@ -1469,20 +1478,7 @@ void SSXSecCurve::CopyXSecCurve()
         return;
     }
 
-    if ( veh->GetSavedXSecCurve() && veh->GetSavedXSecCurve()->GetType() != m_XSCurve->GetType() )
-    {
-        veh->DeleteSavedXSecCurve();
-    }
-
-    if ( !veh->GetSavedXSecCurve() )
-    {
-        veh->SetSavedXSecCurve( XSecSurf::CreateXSecCurve( m_XSCurve->GetType() ) );
-    }
-
-    if ( veh->GetSavedXSecCurve() )
-    {
-        veh->GetSavedXSecCurve()->CopyFrom( m_XSCurve );
-    }
+    veh->SaveXSecCurve( m_XSCurve );
 }
 
 void SSXSecCurve::PasteXSecCurve()
@@ -1494,17 +1490,7 @@ void SSXSecCurve::PasteXSecCurve()
         return;
     }
 
-    XSecCurve* source = nullptr;
-
-    if ( veh->GetSavedXSecCurve() )
-    {
-        source = veh->GetSavedXSecCurve();
-    }
-    else if ( veh->GetSavedXSec() ) // Fall back to XSecCurve in saved XSec
-    {
-        source = veh->GetSavedXSec()->GetXSecCurve();
-    }
-
+    XSecCurve* source = veh->GetXSecCurveToPaste();
     if ( source )
     {
         if ( source->GetType() != m_XSCurve->GetType() )
@@ -1554,6 +1540,7 @@ xmlNodePtr SSXSecCurve::DecodeXml(  xmlNodePtr & node  )
 
                     m_XSCurve = XSecSurf::CreateXSecCurve( xsc_type );
                     m_XSCurve->SetParentContainer( m_ID );
+                    NumberCurve();
                 }
             }
         }
@@ -1566,14 +1553,24 @@ xmlNodePtr SSXSecCurve::DecodeXml(  xmlNodePtr & node  )
     return xscrv_node;
 }
 
-//==== Look Though All Parms and Load Linkable Ones ===//
-void SSXSecCurve::AddLinkableParms( vector< string > & parm_vec, const string & link_container_id )
+void SSXSecCurve::SetGroupDisplaySuffix( int num )
 {
-    SubSurface::AddLinkableParms( parm_vec );
+    SubSurface::SetGroupDisplaySuffix( num );
+    NumberCurve();
+}
 
-    if ( m_XSCurve  )
+void SSXSecCurve::SetGroupDisplaySuffixes( unordered_map< string, int > & group_count )
+{
+    SubSurface::SetGroupDisplaySuffixes( group_count );
+    NumberCurve();
+}
+
+void SSXSecCurve::NumberCurve()
+{
+    if ( m_XSCurve )
     {
-        m_XSCurve->AddLinkableParms( parm_vec, m_ID );
+        m_XSCurve->SetGroupDisplayPrefix( "SS_" );
+        m_XSCurve->SetGroupDisplaySuffix( m_CenterU.GetGroupDisplaySuffix() );
     }
 }
 
@@ -1589,6 +1586,7 @@ EditCurveXSec* SSXSecCurve::ConvertToEdit()
 
         m_XSCurve = xscrv_ptr;
         m_XSCurve->SetParentContainer( m_ID );
+        NumberCurve();
     }
 
     return xscrv_ptr;
@@ -1609,7 +1607,8 @@ void SSXSecCurve::ChangeID( const string &id )
 //////////////////////////////////////////////////////
 
 //====== Constructor =====//
-SSIntersect::SSIntersect( const string& comp_id, int type ) : SSXSecCurve( comp_id, type )
+// The edit curve an intersection is drawn with, from the start, so none is replaced by it
+SSIntersect::SSIntersect( const string& comp_id, int type ) : SSXSecCurve( comp_id, type, vsp::XS_EDIT_CURVE )
 {
     m_NCurves.Init( "NCurves", "SS_Intersect", this, 0, 0, 100 );
     m_NCurves.SetDescript( "Number of intersection curves" );
@@ -1695,6 +1694,7 @@ void SSIntersect::Intersect()
     {
         m_ICurve.Set( 0 );
     }
+    m_ICurve.SetUpperLimit( std::max( m_NCurves() - 1.0, 0.0 ) );
 
     // Set subsurface from chain
     if ( uwchains.size() > m_ICurve() )
@@ -1918,7 +1918,7 @@ SSControlSurf::SSControlSurf( const string& compID, int type ) : SubSurface( com
     m_TestType.Init( "Test_Type", "SS_Control", this, vsp::INSIDE, vsp::INSIDE, vsp::NONE );
     m_TestType.SetDescript( "Determines whether or not the inside or outside of the region is tagged" );
 
-    m_SurfType.Init( "Surf_Type", "SS_Control", this, BOTH_SURF, UPPER_SURF, BOTH_SURF );
+    m_SurfType.Init( "Surf_Type", "SS_Control", this, vsp::SS_CONTROL_BOTH_SURF, vsp::SS_CONTROL_UPPER_SURF, vsp::SS_CONTROL_BOTH_SURF );
     m_SurfType.SetDescript( "Flag to determine whether the control surface is on the upper,lower, or both surface(s) of the wing" );
 
     m_ConstFlag.Init( "SE_Const_Flag", "SS_Control", this, true, 0, 1 );
@@ -1971,6 +1971,19 @@ bool SSControlSurf::IsValidParent( Geom* geom )
     {
         return true;
     }
+
+    // A Custom Geom or a component built in C++ with a surface skinned as a wing.
+    if ( dynamic_cast< XSecSurfGeom* > ( behavior ) )
+    {
+        for ( int i = 0; i < behavior->GetNumMainSurfs(); i++ )
+        {
+            const VspSurf* surf = behavior->GetMainSurfPtr( i );
+            if ( surf && surf->GetSurfType() == vsp::WING_SURF && surf->IsMagicVParm() )
+            {
+                return true;
+            }
+        }
+    }
     return false;
 }
 
@@ -2009,7 +2022,14 @@ void SSControlSurf::Update()
         return;
     }
 
-    double umax = geom->GetUMax(0);
+    // The main surface the control surface is built on; with -1, on every one, it is built on the first.
+    int isurf = m_MainSurfIndx();
+    if ( isurf < 0 || isurf >= geom->GetNumMainSurfs() )
+    {
+        isurf = 0;
+    }
+
+    double umax = geom->GetUMax( isurf );
 
     // Eta is converted by the wing shown; the subsurface may be on a Clone of it.
     if ( WingGeom * behavior_wing = dynamic_cast< WingGeom* > ( geom->GetBehaviorGeom() ) )
@@ -2040,7 +2060,7 @@ void SSControlSurf::Update()
         }
     }
 
-    const VspSurf* surf = geom->GetMainSurfPtr(0);
+    const VspSurf* surf = geom->GetMainSurfPtr( isurf );
     if ( !surf ) { return; }
 
     m_UWStart01.clear();
@@ -2109,7 +2129,7 @@ void SSControlSurf::Update()
 
     double u, v;
 
-    if ( m_SurfType() != LOWER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_LOWER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2180,7 +2200,7 @@ void SSControlSurf::Update()
         m_UWStart01.push_back( c_uws_upper );
     }
 
-    if ( m_SurfType() != UPPER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_UPPER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2301,7 +2321,7 @@ void SSControlSurf::Update()
 
     ucs = m_UEnd() * umax;
 
-    if ( m_SurfType() != LOWER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_LOWER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2372,7 +2392,7 @@ void SSControlSurf::Update()
         m_UWEnd01.push_back( c_uwe_upper );
     }
 
-    if ( m_SurfType() != UPPER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_UPPER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2543,7 +2563,7 @@ void SSControlSurf::Update()
 
     ucs = umid * umax;
 
-    if ( m_SurfType() != LOWER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_LOWER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2589,7 +2609,7 @@ void SSControlSurf::Update()
         }
     }
 
-    if ( m_SurfType() != UPPER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_UPPER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2655,7 +2675,7 @@ void SSControlSurf::Update()
 
     ucs = umid * umax;
 
-    if ( m_SurfType() != LOWER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_LOWER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2701,7 +2721,7 @@ void SSControlSurf::Update()
         }
     }
 
-    if ( m_SurfType() != UPPER_SURF )
+    if ( m_SurfType() != vsp::SS_CONTROL_UPPER_SURF )
     {
         if ( !m_LEFlag() )
         {
@@ -2779,7 +2799,7 @@ void SSControlSurf::Update()
     low_pnt_vec.reserve( 13 );
     if ( !m_LEFlag() )
     {
-        if ( m_SurfType() == UPPER_SURF )
+        if ( m_SurfType() == vsp::SS_CONTROL_UPPER_SURF )
         {
             up_pnt_vec.push_back( vec3d( m_UStart(), 1, 0 ) );
             up_pnt_vec.push_back( c_uws1_upper );
@@ -2792,7 +2812,7 @@ void SSControlSurf::Update()
             up_pnt_vec.push_back( c_uwe1_upper );
             up_pnt_vec.push_back( vec3d( m_UEnd(), 1, 0 ) );
         }
-        else if ( m_SurfType() == LOWER_SURF )
+        else if ( m_SurfType() == vsp::SS_CONTROL_LOWER_SURF )
         {
             low_pnt_vec.push_back( vec3d( m_UStart(), 0, 0 ) );
             low_pnt_vec.push_back( c_uws1_lower );
@@ -2833,7 +2853,7 @@ void SSControlSurf::Update()
     }
     else
     {
-        if ( m_SurfType() == UPPER_SURF )
+        if ( m_SurfType() == vsp::SS_CONTROL_UPPER_SURF )
         {
             up_pnt_vec.push_back( vec3d( m_UEnd(), 0.5, 0 ) );
             up_pnt_vec.push_back( c_uwe1_upper );
@@ -2849,7 +2869,7 @@ void SSControlSurf::Update()
             up_pnt_vec.push_back( vec3d( m_UStart() + 2.0 * ( m_UEnd() - m_UStart() ) / 3.0, 0.5, 0 ) );
             up_pnt_vec.push_back( up_pnt_vec[0] );
         }
-        else if ( m_SurfType() == LOWER_SURF )
+        else if ( m_SurfType() == vsp::SS_CONTROL_LOWER_SURF )
         {
             low_pnt_vec.push_back( vec3d( m_UEnd(), 0.5, 0 ) );
             low_pnt_vec.push_back( c_uwe1_lower );
@@ -3095,7 +3115,7 @@ void SSControlSurf::UpdatePolygonPnts()
         return;
     }
 
-    if ( m_SurfType() == UPPER_SURF || m_SurfType() == LOWER_SURF )
+    if ( m_SurfType() == vsp::SS_CONTROL_UPPER_SURF || m_SurfType() == vsp::SS_CONTROL_LOWER_SURF )
     {
         SubSurface::UpdatePolygonPnts();
         vec3d pnt = m_LVec[0].GetP0();
@@ -3160,7 +3180,7 @@ void SSControlSurf::PrepareSplitVec()
 
 SSLineArray::SSLineArray( const string& comp_id, int type ) : SubSurface( comp_id, type )
 {
-    m_ConstType.Init( "ConstLineType", "SS_LineArray", this, CONST_U, CONST_U, CONST_W );
+    m_ConstType.Init( "ConstLineType", "SS_LineArray", this, vsp::CONST_U, vsp::CONST_U, vsp::CONST_W );
     m_ConstType.SetDescript( "Either Constant U or Constant W SSLines" );
 
     m_PositiveDirectionFlag.Init( "PositiveDirectionFlag", "SS_LineArray", this, true, false, true );
@@ -3176,7 +3196,7 @@ SSLineArray::SSLineArray( const string& comp_id, int type ) : SubSurface( comp_i
     m_EndLocation.SetDescript( "Location for Final SSLine in Array" );
 
     // Set to only Beam elements (cap) with no tags (tris)
-    m_TestType = SSLineSeg::NO;
+    m_TestType = vsp::SS_LINE_TEST_NONE;
     m_CreateBeamElements = true;
 
     m_NumLines = 0;
@@ -3202,12 +3222,12 @@ void SSLineArray::Update()
 
         double const_val = m_StartLocation() + dir * i * m_Spacing();
 
-        if ( m_ConstType() == CONST_U )
+        if ( m_ConstType() == vsp::CONST_U )
         {
             m_LVec[i].SetSP0( vec3d( const_val, 1, 0 ) );
             m_LVec[i].SetSP1( vec3d( const_val, 0, 0 ) );
         }
-        else if ( m_ConstType() == CONST_W )
+        else if ( m_ConstType() == vsp::CONST_W )
         {
             m_LVec[i].SetSP0( vec3d( 0, const_val, 0 ) );
             m_LVec[i].SetSP1( vec3d( 1, const_val, 0 ) );
@@ -3311,11 +3331,11 @@ SSLine* SSLineArray::AddSSLine( double location, int ind )
 
 int SSLineArray::CompNumDrawPnts( Geom* geom )
 {
-    if ( m_ConstType() == CONST_W )
+    if ( m_ConstType() == vsp::CONST_W )
     {
         return (int)( geom->GetUMax(0) * ( geom->m_TessU() - 2 ) );
     }
-    else if ( m_ConstType() == CONST_U )
+    else if ( m_ConstType() == vsp::CONST_U )
     {
         return (int)( geom->GetWMax(0) * ( geom->m_TessW() - 4 ) );
     }
@@ -3341,7 +3361,7 @@ SSFiniteLine::SSFiniteLine( const string& comp_id, int type ) : SubSurface( comp
     m_WEnd.Init( "WEnd", "SS_FiniteLine", this, 0.3, 0, 1 );
     m_WEnd.SetDescript( "The W ending location of the finite line" );
 
-    m_TestType.Init( "Test_Type", "SubSurface", this, SSLineSeg::NO, SSLineSeg::NO, SSLineSeg::NO );
+    m_TestType.Init( "Test_Type", "SubSurface", this, vsp::SS_LINE_TEST_NONE, vsp::SS_LINE_TEST_NONE, vsp::SS_LINE_TEST_NONE );
     m_TestType.SetDescript( "Tag surface as being either greater than or less than const value line" );
 
     m_CreateBeamElements = true;

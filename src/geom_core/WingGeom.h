@@ -202,7 +202,6 @@ public:
 
     bool IsClosed() const;
 
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
     virtual void ApplyScale( double currentScale );
     virtual void AddDefaultSources( double base_len = 1.0 );
     virtual double ComputeMAC()                           { return m_MAC(); }
@@ -212,21 +211,14 @@ public:
     virtual double GetWingMAC() const                     { return m_MAC(); }
     virtual double GetWingTotalChord() const              { return m_TotalChord(); }
 
-    //==== Override Geom Cut/Copy/Paste/Insert ====//
-    virtual void CutXSec( int index );
-    virtual void CopyXSec( int index );
-    virtual void PasteXSec( int index );
-    virtual void InsertXSec( int index, int type );
+    // Section 0 only holds the root airfoil, so sections are edited from 1 on.  A section can
+    // be inserted after the last.  The Wing's own Parm says which section the GUI is editing.
+    virtual int FirstEditableXSec()                       { return 1; }
+    virtual int LastInsertAfterXSec()                     { return m_XSecSurf.NumXSec() - 1; }
+    virtual IntParm & ActiveSectParm()                    { return m_ActiveWingSection; }
 
     virtual WingSect* GetWingSect( int index );
     virtual void SplitWingSect( int index );
-    virtual void CutWingSect( int index );
-    virtual void CopyWingSect( int index );
-    virtual void PasteWingSect( int index );
-    virtual void InsertWingSect( int index );
-
-    virtual void CopyAirfoil( int index );
-    virtual void PasteAirfoil( int index );
 
     virtual void LoadDrawObjs( vector< DrawObj* > & draw_obj_vec );
 
@@ -278,6 +270,10 @@ protected:
     virtual void GetUWTess( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess, bool degen, vector< double > &utess, vector< double > &vtess, const int & n_ref = 0 ) const;
     virtual void UpdateTesselate( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess, bool degen, vector< vector< vec3d > > &pnts, vector< vector< vec3d > > &norms, vector< vector< vec3d > > &uw_pnts, const int & n_ref = 0  ) const;
     virtual void UpdateSplitTesselate( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess, vector< vector< vector< vec3d > > > &pnts, vector< vector< vector< vec3d > > > &norms ) const;
+    virtual bool TessCapPatches() const
+    {
+        return true;
+    }
     virtual void UpdatePreTess();
     virtual void UpdateHighlightDrawObj();
 
@@ -286,7 +282,11 @@ protected:
 
     // Build lines showing the blend tangents at the LE and TE of wing section index.
     void UpdateBlendDrawObj( const Matrix4d &relTrans, int index );
-    virtual void MatchWingSections();
+    // Set the chords next to the section at index to its own.
+    virtual void MatchWingSections( int index );
+
+    virtual void InitInsertedXSec( int index );
+    virtual void XSecChanged( int index );
 
     virtual void CalculateMeshMetrics();
 

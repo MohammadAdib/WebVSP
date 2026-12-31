@@ -11,6 +11,7 @@ glBlendFuncSeparate
 glBufferData
 glBufferSubData
 glCallLists
+glCheckFramebufferStatus
 glClear
 glClearColor
 glClearDepth
@@ -20,6 +21,7 @@ glColor3f
 glColor3ub
 glColor4f
 glColor4ub
+glColorMask
 glColorMaterial
 glColorPointer
 glCompileShader
@@ -28,8 +30,10 @@ glCreateProgram
 glCreateShader
 glCullFace
 glDeleteBuffers
+glDeleteFramebuffers
 glDeleteLists
 glDeleteProgram
+glDeleteRenderbuffers
 glDeleteShader
 glDeleteTextures
 glDepthFunc
@@ -45,6 +49,7 @@ glEnable
 glEnableClientState
 glEnd
 glEvalMesh2
+glFeedbackBuffer
 glFlush
 glFramebufferRenderbuffer
 glFramebufferTexture2D
@@ -53,6 +58,7 @@ glGenBuffers
 glGenFramebuffers
 glGenRenderbuffers
 glGenTextures
+glGetBooleanv
 glGetBufferSubData
 glGetDoublev
 glGetFloatv
@@ -64,6 +70,7 @@ glGetShaderiv
 glGetString
 glGetTexLevelParameteriv
 glGetUniformLocation
+glIsEnabled
 glLightfv
 glLineStipple
 glLineWidth
@@ -80,6 +87,7 @@ glNormal3d
 glNormal3dv
 glNormalPointer
 glOrtho
+glPassThrough
 glPixelStorei
 glPointSize
 glPolygonMode
@@ -97,6 +105,7 @@ glReadBuffer
 glReadPixels
 glRectf
 glRecti
+glRenderMode
 glRenderbufferStorage
 glRotated
 glScaled

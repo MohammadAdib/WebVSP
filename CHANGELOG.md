@@ -1,3 +1,554 @@
+# [OpenVSP 3.57.1](https://github.com/OpenVSP/OpenVSP/releases/tag/OpenVSP_3.57.1)
+
+2026-11-23
+
+OpenVSP 3.57.1
+
+This is a quick follow-up to 3.57.0 with some fixes and a couple
+speedups while we're at it.
+
+The important fix that made this release happen is that the new
+Captive Window mode did not work on Windows.  Hopefully this has
+it sorted.
+
+The turkey model made to accompany the 3.57.0 release provided a
+stress test for CFDMesh and Comp Geom.  CFDMesh worked, but after
+completion, it had insufficient graphics memory to visualize all
+the intersection curves -- that caused a crash.
+
+It also revealed a couple of CFDMesh's steps that scaled poorly
+with the number of curve segments.  This changes the algorithms
+to take the time to mesh the turkey from 109s to 56s.
+
+While I was at it, I also checked how CompGeom did with the
+Turkey.  A different performance bottleneck was identified and
+the change took that from 65s to 13s.
+
+The new Surface mode of HumanGeom would apply a point mass to
+every surface, greatly over-estimating their weight.  The same
+thing would happen for every blade of a prop.
+
+There were also some build system tweaks for systems running old
+CMake.  And a dependency fix for the help.
+
+Features:
+ - Faster CompGeom for large models.
+ - Faster CFDMesh with less memory on large models
+
+Bug Fixes:
+ - Captive windows no longer hidden behind the 3D view
+ - Huge meshes no longer crash the macOS graphics
+ - OpenAxis builds on RHEL and SLES
+ - Mesher progress bars that move steadily forward
+ - Surface HumanGeom point masses multiple counted
+
+
+---
+
+
+# [OpenVSP 3.57.0](https://github.com/OpenVSP/OpenVSP/releases/tag/OpenVSP_3.57.0)
+
+2026-11-22
+
+OpenVSP 3.57.0
+
+I've become a broken record lately.  Every version has a bunch of big
+impactful changes and a pile of bug fixes -- and everyone should
+upgrade.
+
+I believe this every time.  However, OpenVSP is a collection of a
+bunch of tools and not all of them are used by everybody.  Most
+users use a subset of OpenVSP's capability -- and each user's
+subset is unique.  Consequently, any given improvement or feature
+is likely to impact a potentially small fraction of users.
+
+This version is not like the others.  This version makes changes
+that will impact every single user.  This is not an exaggeration,
+it is an understatement.  This version makes significant changes
+to the GUI and to 3D interaction with the model.  There are lots
+of other smaller UI changes that are equally pervasive.  It also
+includes a bunch of new or upgraded features in many of the niche
+areas of OpenVSP.
+
+The feature list on this version is absolutely enormous.  The
+improvements are far too numerous to describe in any detail in
+this note, so you're just going to have to trust me, download it,
+and explore.
+
+There are of course bug fixes too, but they aren't the headline
+this time.
+
+Here is an interesting measure of how much has changed in this
+version.  Six of our library dependencies have been updated.
+Five new dependencies have been added.  Two have been dropped.
+
+OpenVSP's main UI window has been overhauled.  The Geom Browser
+now falls inside the main window.  The Geom editing windows
+now fall to the left of the Geom Browser.  The main UI is
+nearly full screen by default.
+
+There are several new modes for how moving the mouse rotates,
+zooms, and pans the 3D scene.  These include a Rounded Arcball,
+Tumbler, and Turntable rotation modes.  Go to preferences to
+play with things.
+
+Keyboard and mouse button combinations are fully configurable.
+You can make OpenVSP behave like anything you want.  I left
+the defaults like classic OpenVSP, but I regret that a bit
+because it means many users won't know to try out some of the
+great new features.  Like the ability to pick Geoms without
+messing up rotation -- and the ability to set the rotation
+center at the start of every rotation.
+
+Numeric entry boxes now have a 'virtual slider'.  This works
+for all of them, but is most relevant for those in dense areas
+of the UI where there is not room for sliders (skinning,
+curve editor, etc).  To use it, place your mouse over the
+numeric field and either:
+'press alt (option) and click and drag left mouse button' or
+'click and drag the right mouse button' over the field.  It
+will act just like a value slider.  While dragging, you can
+release the alt key.  Tap cmd/ctrl or shift to increase and
+decrease the sensitivity.  Tap alt to reset sensitivity to
+default.
+
+There is now a toolbar across the top making it easy to get
+to a lot of common operations.
+
+Several of these changes were motivated by users who run
+multiple copies of OpenVSP simultaneously.  This can be very
+confusing because OpenVSP uses many windows and you can't tell
+which windows go with which copy of the program.  There is now
+a 'captive window' mode for the UI.  Instead of floating around
+free, all the windows are 'captive' to the main OpenVSP UI.
+This means they all stay together in one layer, they minimize
+together, and they come to the top together.  So, it should
+be easy to work with multiple copies of OpenVSP at the same time.
+This mode is user-configurable and is easy to switch in and
+out of.
+
+In addition to new mouse driven 3D rotation modes, there is
+also support for Rotatrix (https://rotatrix.com/), a novel
+3D interaction device.  Its creator (David Liu) modifies an
+off-the-shelf trackball such that it can capture three axes
+of rotation.  Unlike other 3D input devices that work by
+sending rotation rates, the Rotatrix is a direct control on
+rotation angle.  You rotate the ball and your model rotates 1:1.
+It is pretty cool.
+
+OpenVSP now has direct support for Missile DATCOM's geometry
+definition.  The new MDC_BOD and MDC_FIN components can be
+converted to a Stack and Wing (respectively) so you can
+migrate from a DATCOM definition to a fully featured VSP
+one with the click of a button.  There is also a datcom2vsp.py
+script to convert your DATCOM file to a *.vsp3 file.
+
+Representing DATCOM shapes required some modifications to
+OpenVSP's existing components.  Stack and Fuselage gained
+a bunch of nose cap types -- for conical, ogive, Sears Haack,
+von Karman, etc.  Each with blunting to match the DATCOM
+model.  There is now an option to shift the origin of these
+Geoms to the tip of the nose cap.  Biconvex and wedge
+airfoils gained some new tricks including the ability
+to model rounded leading edges.
+
+There is now a general 2D plotting capability for working
+with the results of any analysis.  You can configure line
+graphs and save your plot configuration with the model.
+You can plot different results together, so you can track
+the progress of design changes.
+
+The VSPAERO and Wave Drag plotting capability have received
+a bunch of corresponding updates to match.  As have the 2D
+interaction windows for edit curve and editing propeller
+curves.
+
+Several splines in OpenVSP now support cusps - points that
+are continuous, but slope discontinuous.  This is accomplished
+by repeating a point in the spline definition.  Edit Curve
+and Propeller Curves get some nice UI support for this.
+It also works for file based airfoils and fuselage cross
+sections.
+
+The Human Geom has received a significant overhaul.  Two big
+things and a bunch of little ones.  First, while the Human
+anthropometric parameterization (height, weight, age, gender)
+is rigorously derived, its deformation of the skin in response
+to posing (moving arms, legs, etc) is not rigorous.  There, we
+use algorithms from the computer graphics and game community.
+Our old algorithm worked OK, but it severely deforms the body
+if you try to do jumping jacks.  This update replaces that
+algorithm with two more modern options (FAST and ARAP) that
+do a much better job (but are not perfect).
+
+Second, the Human has always been a discrete mesh.  That mode
+is still the default, but you can now represent the human as a
+set of Bezier bodies.  This will allow the Human Geom to work
+with CFDMesh, or to be exported to CAD via STEP or IGES files.
+The Bezier surfaces still update with both anthropometric and
+pose parameters.
+
+The pose definition gained some new degrees of freedom, in
+particular twisting of the spine and rotating the legs about
+their length.  There are also a bunch more pose presets
+pulled from the appropriate literature -- check them out.
+
+Some aspects of OpenVSP's pose definition did not match
+established medical practice (order of rotations, sign
+convention, etc).  These have been corrected to match
+common usage.  This may mean that your Human is now posed
+differently.  Hopefully it will be quick for you to
+correct.
+
+Browser windows now support multi-select and the ability
+to delete multiple entries.  The scroll behavior of browsers
+is also much improved.
+
+There is a fix for how FindParm() works.  A few versions ago,
+it triggered an expensive update to the data structure that
+enables looking up Parms by name.  There were certain operations
+that consequently became intolerably slow.  This has been fixed,
+but we also fundamentally changed how the name based lookup
+of Parms is handled.  That should prevent this from ever
+becoming a problem again and it should also do a better job
+of making sure all Parms are discoverable.
+
+There are a bunch of other bug fixes, but nothing terribly
+interesting.
+
+Features:
+ - Missile DATCOM Components
+ - datcom2vsp.py Conversion script
+ - New nose types
+ - Improved biconvex airfoil
+ - Improved wedge airfoil
+ - LE rounding for biconvex and wedge airfoils
+ - Multiple configurable 3D rotation modes
+ - Configurable mouse and keyboard mappings
+ - Support for Rotatrix 3D input device https://rotatrix.com/
+ - Improved component selection
+ - Improved center of rotation
+ - Box zoom
+ - New GUI layout
+ - Toolbar for quick access to some features
+ - Captive window GUI mode
+ - Virtual slider input boxes
+ - User interaction documentation
+ - CFDMesh Documentation
+ - POGS Users guide
+ - Most significant digit alignment of numeric fields
+ - Results Plotter
+ - Improved VSPAERO plots
+ - Improved Wave Drag plots
+ - Improved interaction with Curve Editor and PCurve Editor
+ - Copy / Paste XSecCurves everywhere
+ - HAlign for Stack XSecs (to accompany VAlign)
+ - Write legacy files from legacy Geometry Analyses
+ - Slope discontinuities for splines (PCHIP, Airfoils, File XSecs)
+ - Bezier surface for Human Geom
+ - Improved posing algorithms for Human (FAST, ARAP)
+ - More movement parameters for Human
+ - More presets for Human
+ - Improved font in 3D windows
+ - Improved math text throughout GUI
+ - Save and Load Preferences file
+ - Multi-select and delete from browsers
+ - Improved scrolling of browsers
+ - Improved natural sorting of lists
+ - Change how Parm name lookup is handled
+ - Add SetParmVals to API
+
+Library Updates:
+ - Updated Code-Eli
+ - Updated Eigen
+ - Updated AngelScript
+ - Updated libigl
+ - Updated Clipper2
+ - Updated Triangle
+ - Added OpenAxis
+ - Added nlohmann_json
+ - Added LibreSSL
+ - Added DejaVu
+ - Added stb_truetype
+ - Dropped Pinocchio
+ - Dropped glFont2
+
+Bug Fixes:
+ - Wing section cut no longer changes chords after save and read
+ - Prop sections between Wedge airfoils blend all shape Parms
+ - Cobra tessellation rows no longer jump between patches
+ - R-L symmetric curve point delete no longer retargets Links
+ - Projected Area no longer fails on thin tips seen edge on
+ - Wave Drag now honors its symmetry input
+ - Repeated Wave Drag runs on the Shown set now work
+ - Degen Set now meshes both plates of each surface
+ - Scale Wake now affects the written mesh
+ - Far field sizes and Rel edge lengths now kept in the model
+ - Source and wake previews now show the current settings
+ - Add Default Sources now sizes from current Max Edge Len
+ - Box sources now cover the whole patch they span
+ - Control groups outside the Set or half model now run (#362)
+ - Apply Loads now loads a renamed skin part (#371)
+ - No crash adding a laminate layer with no material
+ - View no longer jumps after setting 180 degree view angles
+ - Wheel zoom now zooms the viewport under the cursor
+ - Wheel zoom now stops at the Zoom limit
+ - Orient Wing and Orient Structure now keep their rotation
+ - Edit Curve zoom and pan now persist (#333, #385)
+ - GUI no longer hangs on API mesh runs with GUI up (#401)
+ - Cut/copy/paste shortcuts now consistent on macOS
+ - Large screenshots no longer leak memory or write blank PNGs
+ - Results viewer now shows new Results, in order
+ - Clicking a selected Geom now reopens its closed window 
+ - FindParm no longer rebuilds the Parm index after AddGeom
+ - Copy/PasteXSecCurve from the API now rebuild the surface
+ - Two subsurfaces on one Geom can now both be found by name
+ - SetDriverGroup now rejects invalid drivers
+ - Opening a non-model file no longer loses the model (#400)
+ - Inserting a file no longer leaves links to the originals
+ - Custom script subsurfaces no longer duplicate on save
+ - Airfoil export now at the drawn stations (#285)
+ - macOS app no longer reported as damaged (#373)
+ - Help now builds on Windows
+ - Builds with LLVM 23 libc++
+
+
+---
+
+
+# [OpenVSP 3.56.0](https://github.com/OpenVSP/OpenVSP/releases/tag/OpenVSP_3.56.0)
+
+2026-11-03
+
+OpenVSP 3.56.0
+
+There are a few new features in this version that may appeal to very
+different users.  When considered with all the bug fixes, there is
+certainly going to be something for everyone.
+
+The prop component can now model a fully articulated rotor.  In
+addition to the pre-existing fold hinge, you can now define flap,
+lag, and feather hinges.  Each hinge's position and orientation
+are defined independently.  Transformations are applied in order
+of r/R, with a defined tie-break order (flap, lag, feather, fold).
+
+The angle of each hinge can be set uniformly (called collective),
+individually per-blade, or as a function of blade azimuth using
+terms in a harmonic series.
+
+There is now a preset capability to quickly make your prop
+identify as a rotor (and vis-versa).  It changes the orientation,
+blade shape, and blade azimuth reference direction.
+
+If you need to know the blade positions for some external tool
+and you don't want to implement OpenVSP's hinges, there is now
+an API to obtain the transformation matrices for each blade given
+the rotor angle.
+
+If you need to know the blade positions for some external tool
+and you do want to implement OpenVSP's hinges, there is now
+comprehensive documentation for the Prop component - including
+the hinges and harmonic motion.
+
+Documentation has never been my (or OpenVSP's) strong point.
+I don't expect users to need to know how the sausage is made
+(how each Geom is constructed).  I think most users adjust
+the shape to get what they want and they are satisfied with
+that.
+
+However, needing to implement complex blade motion in a downstream
+provides a clear imperative for documentation.  So I had my
+friend Claude take a stab at documenting the new rotor
+articulation and motion.  It took a lot of iteration, but
+eventually I was happy with what it came up with.
+
+From there, I had Claude document the rest of the Prop component
+(historically our most complex component).  That too took
+a lot of iteration, but eventually I was happy with it.
+After that, the only logical thing to do was let it loose
+and have it write documentation for every component.
+
+It isn't perfect and it hasn't received perfect scrutiny,
+but it is certainly better than what was there before
+(which isn't always the case with AI).  I tried to strike
+the balance that shows what the Parms do without becoming
+a wall of equations nobody will ever use or implement.
+
+This documentation push did reveal a lot of small geometry bugs.
+These have been fixed and some will cause changes in models.
+I hate this, but I tried to make the best decisions in each
+case.  There is a partial list of what to watch for at the
+end of this message.
+
+Next is a feature that has been in the works since 2014!
+OpenVSP now has the ability to generate 'screenshots' in
+vector formats (PDF and SVG).  These are faithful reproductions
+of the 3D OpenGL scene, but as a vector drawing that can be
+zoomed or printed at any scale at the destination's native
+resolution.
+
+We're using a library (gl2ps) to do the heavy lifting.  We
+first attempted integration of gl2ps in 2014 during the
+v2 to v3 rewrite.  Unfortunately, there were numerous problems.
+First, there was a white box drawn on top of the scene, so
+you had to go into an editor to delete it to get the image
+to work.  More significantly, the resulting files were
+enormous and took a rediculious amount of time to draw
+(sometimes minutes in Acrobat).  There were also major
+problems with how transparency was drawn; any scene with
+transparent elements looked like garbage.
+
+At some point, I figured out how to get rid of the white
+box and in 2023, gl2ps had an update that looked like it
+might help with the file size and render time.  The
+fundamental problem was poor Z buffering.  I.e. the file
+contained _every_ triangle.  Even those in the back that
+were obscured by more forward triangles.  Every tri had
+to be stored and drawn.  You could watch the image render from
+back to front.  The 2023 update helped, but it still sucked.
+So gl2ps returned to the back burner.
+
+I really didn't know whether the problem was with how
+OpenVSP was using OpenGL (was our scene inherently inefficient?)
+or with how gl2ps worked with complex scenes.  So, I told
+Claude to get to the bottom of it.  I gave it two ideas
+to improve performance:  1) Improve the Z-buffering,
+and 2) Try to group like-entities together (many drawing
+formats and commands are more efficient this way.)  I gave
+Claude the purvue over both OpenVSP and gl2ps.
+
+In the end, a bunch of improvements were made to gl2ps.
+This includes a Z-buffering algorithm that effectively uses
+the graphics card to compute visibility (so it is actually faster
+to save too) and a multi-pass approach to transparency similar to
+what is used by most 3D scenes.  It also found a bunch of ways to
+combine like entities together and to improve how per-triangle
+shading was stored.  Along the way, it also fixed how transparency
+is rendered.
+
+The final result is remarkably better.  It fixes every problem
+we had with gl2ps.  As a graphics quality snob, this hits all
+the right buttons.
+
+The improvements to gl2ps have been submitted upstream.  With
+luck, you'll soon get better vector graphics output from other
+3D programs in the near future.
+
+There are another significant wave of improvements to CFDMesh & Co.
+Once again, it should be much faster and also more robust.  If
+it gets any faster, the meshes will be ready before you hit 'go'.
+If it gets any more robust, it will still be easy to find geometries
+that cause it to fail.  Some things are just hard...
+
+I'm not sure that anybody is noticing these speedups, but if you
+want to check, go back to 3.51.0 or earlier and do a comparison.
+Let me know what you find and if this work has been worth doing.
+
+There are two areas of improvement for the relatively recently
+added POGS export.  Surfaces are split into fewer pieces, resulting
+in fewer patches for POGS to stitch back together.  In addition,
+the inside/outside test that set iblank for those files was buggy.
+It should be accurate now and (you guessed it) faster too.
+
+There are two new meshing options in CFDMesh.  'Num Width Segments'
+ensures a number of edges across thin patches.  I.e. blunt trailing
+edges.  Before, blunt TE's would result in sliver triangles and
+general difficulty meshing.  This option helps bring this under
+control.  'Find Interior by Topology' is an alternate algorithm
+for the inside/outside classification of tris.  It should be faster
+and more robust, but I made it an option just in case.  Both
+of these default to 'on'.
+
+As usual, there are lots of fixes all over the place too.  A bunch
+of the AI found fixes are technically correct, but are for problems
+that are more theoretical than acute.  I go along with fixing them
+because they're pedantically correct and because I hope that someday
+AI will run out of problems to invent and the signal to noise ratio
+will improve.  So far, OpenVSP has more than enough problems to fix.
+
+Some binary STL files (DATCOM) had different record sizes than
+what OpenVSP expected.  We can read those now.
+
+On some dual-monitor Windows machines, the Geom window would pop up
+on the other screen.  This is hopefully fixed now.
+
+Some of our XML file reading could be slow for large files, it should
+be better now.  There was an old bug that would create an infinite
+number of flow through subsurfaces for Wave Drag.  That was fixed
+a long time ago, but files may still carry the scars.  That mess should
+now be cleaned up.
+
+Splitting a wing section now does a better job with dihedral and
+twist.
+
+Propeller BEM export does a better job at exporting sections at
+the correct r/R.
+
+OpenVSP should now be robust to people who set their computer to a
+locale that uses comma as the decimal separator.  In the past, people
+who used different locales could wind up with corrupted files, crashes,
+and other problems.  Let me know if you have a problem.
+
+Some of the geometry changes to note:
+
+Wing blending had a sign convention difference in inboard vs outboard
+dihedral (usually zero).  If you used a non-zero blend dihedral, you
+may get different results now.  Flip the sign of the inboard dihedral
+angle to fix this.
+
+Previously, propellers with reversed rotation selected were not true
+mirrors of the non-reversed version.  Feather Offset, and the fold
+axis's Offset/R, Azimuth and Elevation parms need to be negated to
+get the prior behavior.
+
+Previously, propeller feather did not have an r/R location
+(i.e. r/R = 0).  Now they have a default location of r/R = 0.15.
+If a propeller's fold axis is at r/R < 0.15, then feather will 
+now happen 'after' folding and the blade positions will change.
+In this situation, adjust the feather r/R to be 'inside' the fold
+hinge position.
+
+Aux Rotor Tip Path's now take the flap r/R from the parent
+propeller by default (ignoring the assigned value).  If you want to
+use a value different from the propeller's flap r/R, there is a flag
+to turn off the automatic value.
+
+Chevron L/R Amplitudes acted on the wrong sides, so if you used
+chevrons with un-equal L/R amplitudes, flip them.
+
+Retractable landing gear knee axis is now defined in a different
+frame.  Adjust the knee az,el to fix. 
+
+
+Features:
+ - Fully articulated rotors
+ - Harmonic motion of rotors
+ - Geometry documentation
+ - Vector screenshots of 3D scene (PDF & SVG)
+ - Faster CFDMesh
+ - CFDMesh 'Num Width Segments'
+ - CFDMesh 'Find Interior by Topology'
+ - Better surface splitting for POGS
+
+Library Updates:
+ - gl2ps Vector output for OpenGL scenes
+ - Code-Eli Updated
+ - Triangle Updated
+ - OpenABF Updated
+ - nanoflann Updated
+
+Bug Fixes:
+ - Fixed POGS iblank classification
+ - Reading some binary STL file variants
+ - Dual monitor Windows Geom screen placement
+ - Improved Wing Split with dihedral and twist
+ - Improved Propeller BEM export
+ - Robust to user's locale
+
+
+---
+
+
 # [OpenVSP 3.55.0](https://github.com/OpenVSP/OpenVSP/releases/tag/OpenVSP_3.55.0)
 
 2026-10-11

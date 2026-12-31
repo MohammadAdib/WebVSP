@@ -24,12 +24,13 @@
 #include "NGonMeshGeom.h"
 #include "RoutingGeom.h"
 #include "WingGeom.h"
+#include "MdcBodGeom.h"
 
 #include <set>
 
 
 //==== Clone Geom ====//
-class CloneGeom : public Geom, public JointRole, public GearContactRole, public AuxiliaryRole, public RotorRole, public TMeshRole, public HumanVertRole, public PointCloudRole, public WirePtRole, public PGMeshRole, public RouteRole, public WingRole
+class CloneGeom : public Geom, public JointRole, public GearContactRole, public AuxiliaryRole, public RotorRole, public TMeshRole, public HumanVertRole, public PointCloudRole, public WirePtRole, public PGMeshRole, public RouteRole, public WingRole, public MdcBodRole
 {
 public:
     CloneGeom( Vehicle* vehicle_ptr );
@@ -50,9 +51,10 @@ public:
     virtual void UpdateSplitTesselate( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess,
                                        vector< vector< vector< vec3d > > > &pnts,
                                        vector< vector< vector< vec3d > > > &norms ) const override;
+    virtual bool TessCapPatches() const override;
 
     // The copied surfaces are already capped; take the original's results.
-    virtual void UpdateEndCaps( int ncap = -1 ) override;
+    virtual void UpdateEndCaps() override;
 
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node ) override;
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node ) override;
@@ -203,8 +205,12 @@ public:
     // Vertices come from the original; this Geom's symmetry and placement expand them.
     virtual const vector < vec3d > & GetMainVerts() const override;
     virtual HumanVertRole* GetOriginalHumanVert() const;
+    virtual bool IsHumanMeshRep() const override;
     virtual vec3d GetDesignEyePtInSelf() const override;
     virtual Matrix4d GetVisionBasis() const override;
+
+    // The original as a Human shown by its mesh, if it is one.
+    virtual HumanVertRole* GetOriginalHumanMesh() const;
 
     // The original's vertices, expanded by this Geom's symmetry and placement.
     virtual void BuildCloneVerts( vector < vector < vec3d > > &verts, vector < bool > &flipnormal ) const;
@@ -248,11 +254,35 @@ public:
     virtual double GetWingMAC() const override;
     virtual double GetWingTotalChord() const override;
 
+    //==== Standing in for an MDC_BOD ====//
+    virtual bool Radius( double x, double phi, double & r ) const override;
+    virtual double MaxRadius() const override;
+
     //==== Standing in for a rotor ====//
     virtual double GetRotorDiameter() const override;
     virtual double GetRotorR0() const override;
+    virtual double GetRotorFlapRadiusFract() const override;
     virtual bool GetRotorReverseFlag() const override;
     virtual bool GetRotorHubDiameter( double &hubdia ) const override;
+
+    // This Clone's own angle, the original's while it is copied, so Clones of one rotor can turn
+    // apart.  The blades are placed by the original.
+    virtual double GetRotorRotate() const override
+    {
+        return m_RotorRotate();
+    }
+    virtual void SetRotorRotate( double rotate ) override
+    {
+        m_RotorRotate.Set( rotate );
+    }
+    virtual void GetMainSurfVecAtRotate( double rotate, vector< VspSurf > &surfs ) override;
+    virtual void GetMainTessVecAtRotate( double rotate, vector< SimpleTess > &tess, vector< SimpleFeatureTess > &ftess ) override;
+    virtual void GetMainDegenGeomPreviewAtRotate( double rotate, vector< DegenGeom > &degen ) override;
+    virtual int NumPlacedBlades() override;
+    virtual Matrix4d GetBladePlacement( int iblade, double rotate ) override;
+
+    // The original as a rotor, if it is one.
+    virtual RotorRole* GetOriginalRotor() const;
 
     //==== Standing in for a joint ====//
     // Defined by the original, so a Clone of a hinge moves its children.  The deflection is
@@ -326,14 +356,21 @@ public:
     BoolParm m_CloneParasiteDrag;
     BoolParm m_CloneSubSurfs;
     BoolParm m_CloneJoint;
+    BoolParm m_CloneRotate;
     BoolParm m_AutoName;
 
     // Used only when the original is a joint.
     Parm m_JointTranslate;
     Parm m_JointRotate;
 
+    // Used only when the original is a rotor.
+    Parm m_RotorRotate;
+
 protected:
     virtual void UpdateSurf() override;
+
+    // The children that stand on a Clone of an MDC_BOD follow it as they follow the body.
+    virtual void UpdateChildren( bool fullupdate ) override;
     virtual void UpdateMainTessVec() override;
     virtual void UpdateTessVec() override;
     virtual void UpdateMainDegenGeomPreview() override;

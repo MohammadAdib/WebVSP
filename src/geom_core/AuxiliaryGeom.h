@@ -115,7 +115,6 @@ public:
 
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
-    virtual void AddLinkableParms( vector< string > & parm_vec, const string & link_container_id = string() );
 
     virtual void SetContactPt1ID( const std::string& id );
     virtual void SetContactPt2ID( const std::string& id );
@@ -165,6 +164,7 @@ public:
 
     BoolParm m_AutoDiam;
     Parm m_Diameter;
+    BoolParm m_AutoFlapRadius;
     Parm m_FlapRadiusFract;
 
     Parm m_RootLength;

@@ -49,6 +49,7 @@ public:
     virtual ~AdvLink();
 
     bool DuplicateVarName( const string & name );
+    bool DuplicateVarParm( const string & parm_id );
     string MakeVarNameUnique( const string & name );
 
     void SetName( const string & name );
@@ -105,6 +106,7 @@ public:
     bool SaveCode( const string & file_name );
     bool ReadCode( const string & file_name );
     void SearchReplaceCode( const string & from, const string & to );
+    void DropRepeatedParms();
 
     void AttachAttrCollection()
     {

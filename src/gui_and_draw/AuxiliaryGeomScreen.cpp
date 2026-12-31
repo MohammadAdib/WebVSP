@@ -15,7 +15,7 @@
 #include "StlHelper.h"
 
 //==== Constructor ====//
-AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 400, 800, "Auxiliary" )
+AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 400, 800, "Auxiliary", "Auxiliary.html" )
 {
     Fl_Group* design_tab = AddTab( "Design" );
     Fl_Group* design_group = AddSubGroup( design_tab, 5 );
@@ -65,7 +65,8 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
     m_RotorTipPathLayput.SetButtonWidth( m_RotorTipPathLayput.GetChoiceButtonWidth() );
     m_RotorTipPathLayput.AddButton( m_RTP_AutoDiamToggleButton, "Automatic Diameter" );
     m_RotorTipPathLayput.AddSlider( m_RTP_DiameterSlider, "Diameter", 1.0, "%5.4f" );
-    m_RotorTipPathLayput.AddSlider( m_RTP_FlapRadiusFractSlider, "r_flap/R", 1.0, "%5.4f" );
+    m_RotorTipPathLayput.AddButton( m_RTP_AutoFlapRadiusToggleButton, "Automatic $r_\\mathrm{flap}/R$" );
+    m_RotorTipPathLayput.AddSlider( m_RTP_FlapRadiusFractSlider, "$r_\\mathrm{flap}/R$", 1.0, "%5.4f" );
     m_RotorTipPathLayput.AddSlider( m_RTP_ThetaThrustSlider, "Theta Thrust", 1.0, "%5.4f" );
     m_RotorTipPathLayput.AddSlider( m_RTP_ThetaAntiThrustSlider, "Theta Anti Thrust", 1.0, "%5.4f" );
 
@@ -109,7 +110,7 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
 
     m_FragmentLayout.AddYGap();
     m_FragmentLayout.AddDividerBox( "Spread Risk Angle" );
-    m_FragmentLayout.AddSlider( m_FragThetaThrustSlider, "Foreward", 10.0, "%5.4f" );
+    m_FragmentLayout.AddSlider( m_FragThetaThrustSlider, "Forward", 10.0, "%5.4f" );
     m_FragmentLayout.AddSlider( m_FragThetaAntiThrustSlider, "Aft", 10.0, "%5.4f" );
 
 
@@ -133,7 +134,7 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
 
     m_ThrownBladeLayout.AddYGap();
     m_ThrownBladeLayout.AddDividerBox( "Spread Risk Angle" );
-    m_ThrownBladeLayout.AddSlider( m_BladeThetaThrustSlider, "Foreward", 10.0, "%5.4f" );
+    m_ThrownBladeLayout.AddSlider( m_BladeThetaThrustSlider, "Forward", 10.0, "%5.4f" );
     m_ThrownBladeLayout.AddSlider( m_BladeThetaAntiThrustSlider, "Aft", 10.0, "%5.4f" );
 
     m_3ptBogie1SuspensionModeChoice.AddItem( "Nominal", vsp::GEAR_SUSPENSION_NOMINAL );
@@ -279,75 +280,20 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
 
     m_TireSprayLayout.AddYGap();
     m_TireSprayLayout.AddDividerBox( "Tire Contact" );
-    m_TireSprayLayout.AddSlider( m_SprayTireContactWidthSlider, "Width (b_g/D)", 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SprayTireContactWidthSlider, "Width ($b_\\mathrm{g}/D$)", 10.0, "%5.4f" );
     m_TireSprayLayout.AddSlider( m_SprayTireContactHalfLengthSlider, "Half Length (h/D)", 10.0, "%5.4f" );
-
-    int indx;
-    char theta[5];
-    indx = 0;
-    indx += fl_utf8encode( 952, &theta[ indx ] ); // Greek character theta
-    theta[ indx ] = 0;
-
-    char gamma[5];
-    indx = 0;
-    indx += fl_utf8encode( 947, &gamma[ indx ] ); // Greek character gamma
-    gamma[ indx ] = 0;
-
-    char lambda[5];
-    indx = 0;
-    indx += fl_utf8encode( 955, &lambda[ indx ] ); // Greek character lambda
-    lambda[ indx ] = 0;
-
-    char phi[5];
-    indx = 0;
-    indx += fl_utf8encode( 966, &phi[ indx ] ); // Greek character phi
-    phi[ indx ] = 0;
-
-    char delta[5];
-    indx = 0;
-    indx += fl_utf8encode( 916, &delta[ indx ] ); // Greek character delta
-    delta[ indx ] = 0;
-
-
-    char s[4] = "_s)";
-    char gammas[255] = "Elevation (";
-    strcat( gammas, gamma );
-    strcat( gammas, s );
-
-    char thetas[255] = "Plan (";
-    strcat( thetas, theta );
-    strcat( thetas, s );
-
-    char lambdas[255] = "Incremental (";
-    strcat( lambdas, lambda );
-    strcat( lambdas, s );
-
-    char phis[255] = "Inclination (";
-    strcat( phis, phi );
-    strcat( phis, s );
-
-    char c[4] = "_c)";
-    char gammac[255] = "Elevation (";
-    strcat( gammac, gamma );
-    strcat( gammac, c );
-
-    char yconD[7] = "y_c/D)";
-    char deltayc[255] = "Width (";
-    strcat( deltayc, delta );
-    strcat( deltayc, yconD );
-
 
     m_TireSprayLayout.AddYGap();
     m_TireSprayLayout.AddDividerBox( "Side Spray" );
-    m_TireSprayLayout.AddSlider( m_SpraySideElevationAngleSlider, gammas, 10.0, "%5.4f" );
-    m_TireSprayLayout.AddSlider( m_SpraySidePlanAngleSlider, thetas, 10.0, "%5.4f" );
-    m_TireSprayLayout.AddSlider( m_SpraySideIncrementalAngleSlider, lambdas, 10.0, "%5.4f" );
-    m_TireSprayLayout.AddSlider( m_SpraySideInclinationAngleSlider, phis, 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SpraySideElevationAngleSlider, "Elevation ($\\gamma_\\mathrm{s}$)", 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SpraySidePlanAngleSlider, "Plan ($\\theta_\\mathrm{s}$)", 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SpraySideIncrementalAngleSlider, "Incremental ($\\lambda_\\mathrm{s}$)", 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SpraySideInclinationAngleSlider, "Inclination ($\\phi_\\mathrm{s}$)", 10.0, "%5.4f" );
 
     m_TireSprayLayout.AddYGap();
     m_TireSprayLayout.AddDividerBox( "Center Spray" );
-    m_TireSprayLayout.AddSlider( m_SprayCenterElevationAngleSlider, gammac, 10.0, "%5.4f" );
-    m_TireSprayLayout.AddSlider( m_SprayCenterWidthSlider, deltayc, 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SprayCenterElevationAngleSlider, "Elevation ($\\gamma_\\mathrm{c}$)", 10.0, "%5.4f" );
+    m_TireSprayLayout.AddSlider( m_SprayCenterWidthSlider, "Width ($\\Delta y_\\mathrm{c}/D$)", 10.0, "%5.4f" );
 
 
     m_WheelTireFailureLayout.SetButtonWidth( m_WheelTireFailureLayout.GetChoiceButtonWidth() );
@@ -465,73 +411,13 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
 
     m_SuperConeXSecLayout.AddYGap();
 
-    m_SuperConeXSecLayout.AddDividerBox( "Profile" );
+    // The Type label is as wide as the slider labels.
+    int label_w = m_SuperConeXSecLayout.GetButtonWidth();
 
-    m_SuperConeXSecLayout.AddYGap();
+    AddXSecCurveHeader( m_SuperConeXSecLayout, &m_CopyButton, &m_PasteButton );
 
-    m_SuperConeXSecLayout.SetFitWidthFlag( false );
-    m_SuperConeXSecLayout.SetSameLineFlag( true );
-
-    m_SuperConeXSecLayout.SetButtonWidth( m_SuperConeXSecLayout.GetW() / 2 );
-
-    m_SuperConeXSecLayout.AddButton( m_CopyButton, "Copy" );
-    m_SuperConeXSecLayout.AddButton( m_PasteButton, "Paste" );
-
-    m_SuperConeXSecLayout.ForceNewLine();
-
-    m_SuperConeXSecLayout.SetFitWidthFlag( true );
-    m_SuperConeXSecLayout.SetSameLineFlag( false );
-
-    m_SuperConeXSecLayout.AddYGap();
-
-    m_SuperConeXSecLayout.AddDividerBox( "Type" );
-
-    m_XSecTypeChoice.AddItem( "POINT", vsp::XS_POINT );
-    m_XSecTypeChoice.AddItem( "CIRCLE", vsp::XS_CIRCLE );
-    m_XSecTypeChoice.AddItem( "ELLIPSE", vsp::XS_ELLIPSE );
-    m_XSecTypeChoice.AddItem( "SUPER_ELLIPSE", vsp::XS_SUPER_ELLIPSE );
-    m_XSecTypeChoice.AddItem( "ROUNDED_RECTANGLE", vsp::XS_ROUNDED_RECTANGLE );
-    m_XSecTypeChoice.AddItem( "GENERAL_FUSE", vsp::XS_GENERAL_FUSE );
-    m_XSecTypeChoice.AddItem( "FUSE_FILE", vsp::XS_FILE_FUSE );
-    m_XSecTypeChoice.AddItem( "FOUR_SERIES", vsp::XS_FOUR_SERIES );
-    m_XSecTypeChoice.AddItem( "SIX_SERIES", vsp::XS_SIX_SERIES );
-    m_XSecTypeChoice.AddItem( "BICONVEX", vsp::XS_BICONVEX );
-    m_XSecTypeChoice.AddItem( "WEDGE", vsp::XS_WEDGE );
-    m_XSecTypeChoice.AddItem( "EDIT_CURVE", vsp::XS_EDIT_CURVE );
-    m_XSecTypeChoice.AddItem( "AF_FILE", vsp::XS_FILE_AIRFOIL );
-    m_XSecTypeChoice.AddItem( "CST_AIRFOIL", vsp::XS_CST_AIRFOIL );
-    m_XSecTypeChoice.AddItem( "KARMAN_TREFFTZ", vsp::XS_VKT_AIRFOIL );
-    m_XSecTypeChoice.AddItem( "FOUR_DIGIT_MOD", vsp::XS_FOUR_DIGIT_MOD );
-    m_XSecTypeChoice.AddItem( "FIVE_DIGIT", vsp::XS_FIVE_DIGIT );
-    m_XSecTypeChoice.AddItem( "FIVE_DIGIT_MOD", vsp::XS_FIVE_DIGIT_MOD );
-    m_XSecTypeChoice.AddItem( "16_SERIES", vsp::XS_ONE_SIX_SERIES );
-    m_XSecTypeChoice.AddItem( "AC25_773", vsp::XS_AC25_773 );
-
-    m_SuperConeXSecLayout.SetFitWidthFlag( true );
-    m_SuperConeXSecLayout.SetSameLineFlag( false );
-
-    m_SuperConeXSecLayout.AddChoice( m_XSecTypeChoice, "Choose Type:" );
-
-    m_SuperConeXSecLayout.SetFitWidthFlag( false );
-    m_SuperConeXSecLayout.SetSameLineFlag( true );
-
-    m_SuperConeXSecLayout.SetButtonWidth( m_SuperConeXSecLayout.GetW() / 2 );
-    m_SuperConeXSecLayout.AddButton( m_ShowXSecButton, "Show" );
-
-    m_SuperConeXSecLayout.AddSubGroupLayout( m_ConvertCEDITGroup, m_SuperConeXSecLayout.GetW(), m_SuperConeXSecLayout.GetStdHeight() );
-    m_ConvertCEDITGroup.SetButtonWidth( m_SuperConeXSecLayout.GetW() / 2 );
-    m_ConvertCEDITGroup.SetFitWidthFlag( false );
-    m_ConvertCEDITGroup.AddButton( m_ConvertCEDITButton, "Convert CEDIT" );
-
-    m_SuperConeXSecLayout.AddSubGroupLayout( m_EditCEDITGroup, m_SuperConeXSecLayout.GetW(), m_SuperConeXSecLayout.GetStdHeight() );
-    m_EditCEDITGroup.SetFitWidthFlag( false );
-    m_EditCEDITGroup.SetButtonWidth( m_SuperConeXSecLayout.GetW() / 2 );
-    m_EditCEDITGroup.AddButton( m_EditCEDITButton, "Edit Curve" );
-
-    m_SuperConeXSecLayout.ForceNewLine();
-
-    m_SuperConeXSecLayout.SetFitWidthFlag( true );
-    m_SuperConeXSecLayout.SetSameLineFlag( false );
+    AddXSecCurveTypes( m_XSecTypeChoice );
+    AddXSecCurveTypeLine( m_SuperConeXSecLayout, label_w, m_XSecTypeChoice, m_ShowXSecButton, m_ConvertCEDITGroup, m_ConvertCEDITButton, m_EditCEDITGroup, m_EditCEDITButton );
 
     m_SuperConeXSecLayout.AddYGap();
 
@@ -720,20 +606,32 @@ AuxiliaryGeomScreen::AuxiliaryGeomScreen( ScreenMgr* mgr ) : GeomScreen( mgr, 40
     m_SuperConeXSecLayout.AddSubGroupLayout( m_BiconvexGroup, m_SuperConeXSecLayout.GetW(), m_SuperConeXSecLayout.GetRemainY() );
     m_BiconvexGroup.AddSlider( m_BiconvexChordSlider, "Chord", 10, "%7.3f" );
     m_BiconvexGroup.AddSlider( m_BiconvexThickChordSlider, "T/C", 1, "%7.5f" );
+    m_BiconvexGroup.AddSlider( m_BiconvexThickFracUpSlider, "Up Frac", 1, "%7.5f" );
+    m_BiconvexGroup.AddSlider( m_BiconvexThickLocSlider, "Thick X", 1, "%7.5f" );
+    m_BiconvexGroup.AddSlider( m_BiconvexThickLocLowSlider, "Thick X Low", 1, "%7.5f" );
+    m_BiconvexLERadius.Build( m_BiconvexGroup );
+    m_BiconvexGroup.AddButton( m_BiconvexCircleArcToggle, "Circular Arcs" );
 
     //==== Wedge AF ====//
     m_SuperConeXSecLayout.AddSubGroupLayout( m_WedgeGroup, m_SuperConeXSecLayout.GetW(), m_SuperConeXSecLayout.GetRemainY() );
     m_WedgeGroup.AddSlider( m_WedgeChordSlider, "Chord", 10, "%7.3f" );
     m_WedgeGroup.AddSlider( m_WedgeThickChordSlider, "T/C", 1, "%7.5f" );
     m_WedgeGroup.AddYGap();
-    m_WedgeGroup.AddSlider( m_WedgeThickLocSlider, "Thick X", 1, "%7.5f" );
+    m_WedgeGroup.SetSameLineFlag( true );
+    m_WedgeGroup.AddSlider( m_WedgeThickLocSlider, "Thick X", 1, "%7.5f", m_WedgeGroup.GetW() * 0.5 );
     m_WedgeGroup.AddSlider( m_WedgeFlatUpSlider, "Flat Up", 1, "%7.5f" );
+    m_WedgeGroup.ForceNewLine();
+    m_WedgeGroup.SetSameLineFlag( false );
     m_WedgeGroup.AddYGap();
     m_WedgeGroup.AddButton( m_WedgeSymmThickButton, "Symm Thickness" );
-    m_WedgeGroup.AddSlider( m_WedgeThickLocLowSlider, "Thick X Low", 1, "%7.5f" );
+    m_WedgeGroup.SetSameLineFlag( true );
+    m_WedgeGroup.AddSlider( m_WedgeThickLocLowSlider, "Thick X Low", 1, "%7.5f", m_WedgeGroup.GetW() * 0.5 );
     m_WedgeGroup.AddSlider( m_WedgeFlatLowSlider, "Flat Low", 1, "%7.5f" );
+    m_WedgeGroup.ForceNewLine();
+    m_WedgeGroup.SetSameLineFlag( false );
     m_WedgeGroup.AddYGap();
     m_WedgeGroup.AddSlider( m_WedgeZCamberSlider, "Camber", 1, "%7.5f" );
+    m_WedgeLERadius.Build( m_WedgeGroup );
     m_WedgeGroup.AddYGap();
     m_WedgeGroup.AddSlider( m_WedgeUForeUpSlider, "U Fwd Up", 1, "%7.5f" );
     m_WedgeGroup.AddSlider( m_WedgeUForeLowSlider, "U Fwd Low", 1, "%7.5f" );
@@ -1105,6 +1003,7 @@ bool AuxiliaryGeomScreen::Update()
 
             m_RTP_AutoDiamToggleButton.Update( auxiliary_ptr->m_AutoDiam.GetID() );
             m_RTP_DiameterSlider.Update( auxiliary_ptr->m_Diameter.GetID() );
+            m_RTP_AutoFlapRadiusToggleButton.Update( auxiliary_ptr->m_AutoFlapRadius.GetID() );
             m_RTP_FlapRadiusFractSlider.Update( auxiliary_ptr->m_FlapRadiusFract.GetID() );
             m_RTP_ThetaThrustSlider.Update( auxiliary_ptr->m_ThetaThrust.GetID() );
             m_RTP_ThetaAntiThrustSlider.Update( auxiliary_ptr->m_ThetaAntiThrust.GetID() );
@@ -1439,6 +1338,11 @@ bool AuxiliaryGeomScreen::Update()
 
                     m_BiconvexChordSlider.Update( bi_xs->m_Chord.GetID() );
                     m_BiconvexThickChordSlider.Update( bi_xs->m_ThickChord.GetID() );
+                    m_BiconvexThickFracUpSlider.Update( bi_xs->m_ThickFracUp.GetID() );
+                    m_BiconvexThickLocSlider.Update( bi_xs->m_ThickLoc.GetID() );
+                    m_BiconvexThickLocLowSlider.Update( bi_xs->m_ThickLocLow.GetID() );
+                    m_BiconvexLERadius.Update( bi_xs->m_LERadius.GetID(), bi_xs->m_LERadiusType.GetID() );
+                    m_BiconvexCircleArcToggle.Update( bi_xs->m_UseCircleArc.GetID() );
                 }
                 else if ( xsc->GetType() == vsp::XS_WEDGE )
                 {
@@ -1450,6 +1354,7 @@ bool AuxiliaryGeomScreen::Update()
                     m_WedgeThickChordSlider.Update( we_xs->m_ThickChord.GetID() );
                     m_WedgeThickLocSlider.Update( we_xs->m_ThickLoc.GetID() );
                     m_WedgeZCamberSlider.Update( we_xs->m_ZCamber.GetID() );
+                    m_WedgeLERadius.Update( we_xs->m_LERadius.GetID(), we_xs->m_LERadiusType.GetID() );
                     m_WedgeSymmThickButton.Update( we_xs->m_SymmThick.GetID() );
                     m_WedgeThickLocLowSlider.Update( we_xs->m_ThickLocLow.GetID() );
                     m_WedgeFlatUpSlider.Update( we_xs->m_FlatUp.GetID() );
@@ -2084,7 +1989,7 @@ void AuxiliaryGeomScreen::GuiDeviceCallBack( GuiDevice* device )
     }
     else if ( device == &m_ShowXSecButton )
     {
-        m_ScreenMgr->ShowScreen( vsp::VSP_XSEC_SCREEN );
+        m_ScreenMgr->ShowScreenBeside( vsp::VSP_XSEC_SCREEN, this );
     }
     else if ( device == &m_ConvertCEDITButton )
     {

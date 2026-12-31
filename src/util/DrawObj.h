@@ -74,6 +74,18 @@ public:
     */
 
     static vec3d ColorWheel( double angle ); // Returns rgb for an angle given in degrees
+
+    // Color i of an ordered sequence for telling things apart; repeats after NUM_SEQUENCE_COLORS.
+    static vec3d SequenceColor( int i );
+    static const int NUM_SEQUENCE_COLORS = 10;
+
+    // Color i of a long sequence for telling many tagged surfaces apart; repeats after
+    // NUM_TAG_COLORS.
+    static vec3d TagColor( int i );
+    static const int NUM_TAG_COLORS = 256;
+
+    // Material showing a tag's color across its lit surface, with a faint white highlight.
+    void SetTagMaterial( const vec3d & rgb );
     static vec3d Color( int color );
     static int reasonColorMap( int reason );
 
@@ -532,6 +544,7 @@ public:
     bool m_Visible;
 
     bool m_VisibleDirFlag;
+    bool m_VisibleDirBothFlag;
     vec3d m_VisibleDir;
     double m_VisTol;
 

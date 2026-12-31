@@ -821,6 +821,7 @@ bool ProjectionMgrSingleton::Project( vector < TMesh* > &targetTMeshVec, const v
 
     Clipper2Lib::Paths64 solution;
     Union( utargetvec, solution );
+    RemoveSpikes( solution );
 
     vector < bool > isHole;
     AreaReport( res, "Area", "Projected area.", solution, scale, isHole, true );
@@ -1086,6 +1087,7 @@ bool ProjectionMgrSingleton::Project( vector < TMesh* > &targetTMeshVec, vector 
     Clipper2Lib::Paths64 solution;
 
     Union( solvec, solution );
+    RemoveSpikes( solution );
 
     AreaReport( res, "Area", "Bounded projected area.", solution, scale, isHole, true );
 
@@ -1649,6 +1651,61 @@ void ProjectionMgrSingleton::ClosePaths( Clipper2Lib::Paths64 & pths )
     }
 }
 
+// Drop each repeated vertex and each spike tip, where the outline turns back along the edge it came in on.
+// Paths left with fewer than three vertices are dropped.
+void ProjectionMgrSingleton::RemoveSpikes( Clipper2Lib::Paths64 & pths )
+{
+    // A billionth of the 1e15 the grid spans
+    const double eps = 1.0e6;
+
+    Clipper2Lib::Paths64 clean;
+    for ( int i = 0; i < pths.size(); i++ )
+    {
+        Clipper2Lib::Path64 p = pths[i];
+
+        bool changed = true;
+        while ( changed && p.size() >= 3 )
+        {
+            changed = false;
+            int j = 0;
+            while ( j < p.size() && p.size() >= 3 )
+            {
+                int n = p.size();
+                const Clipper2Lib::Point64 &a = p[ ( j + n - 1 ) % n ];
+                const Clipper2Lib::Point64 &b = p[ j ];
+                const Clipper2Lib::Point64 &c = p[ ( j + 1 ) % n ];
+
+                double ux = static_cast < double > ( b.x - a.x );
+                double uy = static_cast < double > ( b.y - a.y );
+                double vx = static_cast < double > ( c.x - b.x );
+                double vy = static_cast < double > ( c.y - b.y );
+
+                double lu = sqrt( ux * ux + uy * uy );
+                double lv = sqrt( vx * vx + vy * vy );
+                double cross = ux * vy - uy * vx;
+                double dot = ux * vx + uy * vy;
+
+                // The shorter edge's far end lies on the longer edge's line, behind its turn
+                if ( lu == 0 || ( dot < 0 && std::abs( cross ) <= eps * std::max( lu, lv ) ) )
+                {
+                    p.erase( p.begin() + j );
+                    changed = true;
+                }
+                else
+                {
+                    j++;
+                }
+            }
+        }
+
+        if ( p.size() >= 3 )
+        {
+            clean.push_back( p );
+        }
+    }
+    pths = clean;
+}
+
 void ProjectionMgrSingleton::Union( Clipper2Lib::Paths64 & pths, Clipper2Lib::Paths64 & sol )
 {
     Clipper2Lib::Clipper64 clpr;
@@ -1797,6 +1854,7 @@ vector < TMesh* > ProjectionMgrSingleton::Triangulate( const vector < vector < v
     }
 
     vector < vector < int > > connlist;
+    vector < vec3d > newpts;
 
     // Triangulate_TRI( solutionPolyVec3d, connlist, addpts );
     //
@@ -1811,7 +1869,7 @@ vector < TMesh* > ProjectionMgrSingleton::Triangulate( const vector < vector < v
     if ( connlist.empty() )
     {
         printf( "Delabella failed in Triangulate, trying Triangle.\n" );
-        Triangulate_TRI( solutionPolyVec3d, connlist, addpts );
+        Triangulate_TRI( solutionPolyVec3d, connlist, addpts, newpts );
     }
 
     int ntri = connlist.size();
@@ -1835,6 +1893,14 @@ vector < TMesh* > ProjectionMgrSingleton::Triangulate( const vector < vector < v
         {
             TNode *n = new TNode();
             n->m_Pnt = addpts[ i ];
+            tMesh->m_NVec.push_back( n );
+        }
+
+        // Points the triangulator added, numbered after the given points
+        for ( int i = 0; i < newpts.size(); i++ )
+        {
+            TNode *n = new TNode();
+            n->m_Pnt = newpts[ i ];
             tMesh->m_NVec.push_back( n );
         }
 
@@ -1868,7 +1934,7 @@ vector < TMesh* > ProjectionMgrSingleton::Triangulate( const vector < vector < v
     return tmv;
 }
 
-void ProjectionMgrSingleton::Triangulate_TRI( const vector < vector < vec3d > > &solutionPolyVec3d, vector < vector < int > > &connlist, const vector < vec3d > &addpts )
+void ProjectionMgrSingleton::Triangulate_TRI( const vector < vector < vec3d > > &solutionPolyVec3d, vector < vector < int > > &connlist, const vector < vec3d > &addpts, vector < vec3d > &newpts )
 {
     int nseg = 0;
     for ( int i = 0; i < solutionPolyVec3d.size(); i++ )
@@ -1963,7 +2029,8 @@ void ProjectionMgrSingleton::Triangulate_TRI( const vector < vector < vec3d > > 
 
     if ( tristatus == TRI_OK )
     {
-        triangle_mesh_copy( ctx, &out, 1, 1 );
+        // The points and triangles only: no edge or neighbor lists.
+        triangle_mesh_copy( ctx, &out, 0, 0 );
 
         connlist.clear();
         connlist.resize( out.numberoftriangles);
@@ -1977,6 +2044,32 @@ void ProjectionMgrSingleton::Triangulate_TRI( const vector < vector < vec3d > > 
             connlist[i].push_back( out.trianglelist[ptcnt + 2] );
 
             ptcnt += 3;
+        }
+
+        // Triangle adds a point where segments cross; it takes the x every given point shares.
+        newpts.clear();
+        if ( out.numberofpoints > npt )
+        {
+            // x of the first point given to Triangle
+            double x = 0;
+            bool found = false;
+            for ( int i = 0; i < solutionPolyVec3d.size() && !found; i++ )
+            {
+                if ( solutionPolyVec3d[ i ].size() > 1 )
+                {
+                    x = solutionPolyVec3d[ i ][ 0 ].x();
+                    found = true;
+                }
+            }
+            if ( !found && nadd > 0 )
+            {
+                x = addpts[ 0 ].x();
+            }
+
+            for ( int i = npt; i < out.numberofpoints; i++ )
+            {
+                newpts.push_back( vec3d( x, out.pointlist[ 2 * i ], out.pointlist[ 2 * i + 1 ] ) );
+            }
         }
     }
 

@@ -38,6 +38,9 @@ FeaStructure::FeaStructure( const string& geomID, int surf_index )
     m_FeaSubSurfCount = 0;
 
     m_FeaGridDensity.SetParentStruct( this );
+
+    m_StructSettings.SetParentContainer( GetID() );
+    m_FeaGridDensity.SetParentContainer( GetID() );
 }
 
 FeaStructure::~FeaStructure()
@@ -140,11 +143,12 @@ xmlNodePtr FeaStructure::DecodeXml( xmlNodePtr & node )
 {
     ParmContainer::DecodeXml( node );
 
-    int numparts = XmlUtil::GetNumNames( node, "FeaPartInfo" );
+    vector< xmlNodePtr > part_info_nodes = XmlUtil::GetNodes( node, "FeaPartInfo" );
+    int numparts = ( int )part_info_nodes.size();
 
     for ( unsigned int i = 0; i < numparts; i++ )
     {
-        xmlNodePtr part_info = XmlUtil::GetNode( node, "FeaPartInfo", i );
+        xmlNodePtr part_info = part_info_nodes[i];
 
         if ( part_info )
         {
@@ -159,16 +163,17 @@ xmlNodePtr FeaStructure::DecodeXml( xmlNodePtr & node )
             {
                 FeaPart* feaskin = new FeaSkin( m_ParentGeomID, GetID() );
                 feaskin->DecodeXml( part_info );
-                m_FeaPartVec.push_back( feaskin );
+                AddFeaPart( feaskin );
             }
         }
     }
 
-    int num_ss = XmlUtil::GetNumNames( node, "FeaSubSurface" );
+    vector< xmlNodePtr > ss_nodes = XmlUtil::GetNodes( node, "FeaSubSurface" );
+    int num_ss = ( int )ss_nodes.size();
 
     for ( int ss = 0; ss < num_ss; ss++ )
     {
-        xmlNodePtr ss_node = XmlUtil::GetNode( node, "FeaSubSurface", ss );
+        xmlNodePtr ss_node = ss_nodes[ss];
         if ( ss_node )
         {
             xmlNodePtr ss_info_node = XmlUtil::GetNode( ss_node, "SubSurfaceInfo", 0 );
@@ -185,11 +190,12 @@ xmlNodePtr FeaStructure::DecodeXml( xmlNodePtr & node )
         }
     }
 
-    int numBCs = XmlUtil::GetNumNames( node, "FeaBCInfo" );
+    vector< xmlNodePtr > bc_info_nodes = XmlUtil::GetNodes( node, "FeaBCInfo" );
+    int numBCs = ( int )bc_info_nodes.size();
 
     for ( unsigned int i = 0; i < numBCs; i++ )
     {
-        xmlNodePtr bc_info = XmlUtil::GetNode( node, "FeaBCInfo", i );
+        xmlNodePtr bc_info = bc_info_nodes[i];
 
         if ( bc_info )
         {
@@ -199,29 +205,6 @@ xmlNodePtr FeaStructure::DecodeXml( xmlNodePtr & node )
     }
 
     return node;
-}
-
-void FeaStructure::AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id )
-{
-    ReSuffixGroupNames();
-
-    for ( size_t i = 0; i < (int)m_FeaPartVec.size(); i++ )
-    {
-        m_FeaPartVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-
-    for ( size_t i = 0; i < (int)m_FeaSubSurfVec.size(); i++ )
-    {
-        m_FeaSubSurfVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-
-    for ( size_t i = 0; i < (int)m_FeaBCVec.size(); i++ )
-    {
-        m_FeaBCVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-
-    m_StructSettings.AddLinkableParms( linkable_parm_vec, m_ID );
-    m_FeaGridDensity.AddLinkableParms( linkable_parm_vec, m_ID );
 }
 
 void FeaStructure::SetDrawFlag( bool flag )
@@ -244,12 +227,32 @@ void FeaStructure::ReSuffixGroupNames()
 
     for ( size_t i = 0; i < m_FeaPartVec.size(); i++ )
     {
-        m_FeaPartVec[i]->SetDisplaySuffix( i );
+        m_FeaPartVec[i]->SetGroupDisplaySuffix( i );
     }
 
     for ( size_t i = 0; i < m_FeaSubSurfVec.size(); i++ )
     {
-        m_FeaSubSurfVec[i]->SetDisplaySuffix( i );
+        m_FeaSubSurfVec[i]->SetGroupDisplaySuffix( i );
+    }
+
+    for ( size_t i = 0; i < m_FeaBCVec.size(); i++ )
+    {
+        m_FeaBCVec[i]->SetGroupDisplaySuffix( i );
+    }
+
+    // The points of every poly spar, counted across the structure, as they are all listed under it.
+    int npt = 0;
+    for ( size_t i = 0; i < m_FeaPartVec.size(); i++ )
+    {
+        FeaPolySpar* spar = dynamic_cast< FeaPolySpar* >( m_FeaPartVec[i] );
+        if ( spar )
+        {
+            vector < PolySparPoint* > pts = spar->GetAllPt();
+            for ( size_t j = 0; j < pts.size(); j++ )
+            {
+                pts[j]->SetGroupDisplaySuffix( npt++ );
+            }
+        }
     }
 }
 
@@ -326,6 +329,7 @@ void FeaStructure::DelFeaPart( int ind )
     {
         delete m_FeaPartVec[ind];
         m_FeaPartVec.erase( m_FeaPartVec.begin() + ind );
+        ReSuffixGroupNames();
     }
 }
 
@@ -338,6 +342,7 @@ void FeaStructure::ReorderFeaPart( int ind, int action )
     }
 
     ReorderVectorIndex( m_FeaPartVec, ind, action );
+    ReSuffixGroupNames();
 }
 
 //==== Highlight Active FeaParts ====//
@@ -419,7 +424,9 @@ SubSurface* FeaStructure::AddFeaSubSurf( int type )
     if ( ssurf )
     {
         ssurf->m_MainSurfIndx.Set( m_MainSurfIndx );
+        ssurf->SetParentContainer( GetID() );
         m_FeaSubSurfVec.push_back( ssurf );
+        ReSuffixGroupNames();
     }
 
     m_FeaSubSurfCount++;
@@ -445,6 +452,7 @@ void FeaStructure::DelFeaSubSurf( int ind )
     {
         delete m_FeaSubSurfVec[ind];
         m_FeaSubSurfVec.erase( m_FeaSubSurfVec.begin() + ind );
+        ReSuffixGroupNames();
     }
 }
 
@@ -478,6 +486,7 @@ void FeaStructure::ReorderFeaSubSurf( int ind, int action )
     }
 
     ReorderVectorIndex( m_FeaSubSurfVec, ind, action );
+    ReSuffixGroupNames();
 }
 
 bool FeaStructure::ValidFeaPartInd( int ind )
@@ -545,7 +554,7 @@ vector < FeaPart* > FeaStructure::InitFeaSkin()
                 
                 feaskin->Update();
 
-                m_FeaPartVec.push_back( feaskin );
+                AddFeaPart( feaskin );
             }
         }
     }
@@ -925,6 +934,7 @@ void FeaStructure::DelFeaBC( int ind )
     {
         delete m_FeaBCVec[ind];
         m_FeaBCVec.erase( m_FeaBCVec.begin() + ind );
+        ReSuffixGroupNames();
     }
 }
 
@@ -1010,6 +1020,7 @@ FeaPart::FeaPart( const string &geomID, const string &structID, int type )
     m_FeaPartType = type;
     m_ParentGeomID = geomID;
     m_StructID = structID;
+    SetParentContainer( structID );
 
     m_MainSurfIndx = 0;
 
@@ -1305,19 +1316,6 @@ xmlNodePtr FeaPart::DecodeXml( xmlNodePtr & node )
     }
 
     return ParmContainer::DecodeXml( node );
-}
-
-void FeaPart::SetDisplaySuffix( int num )
-{
-    for ( int i = 0; i < (int)m_ParmVec.size(); i++ )
-    {
-        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-
-        if ( p )
-        {
-            p->SetGroupDisplaySuffix( num );
-        }
-    }
 }
 
 void FeaPart::UpdateSymmParts()
@@ -2863,10 +2861,11 @@ xmlNodePtr FeaPolySpar::DecodeXml( xmlNodePtr & node )
 
     if ( sparpoints_node )
     {
-        int num = XmlUtil::GetNumNames( sparpoints_node, "SparPoint" );
+        vector< xmlNodePtr > spt_nodes = XmlUtil::GetNodes( sparpoints_node, "SparPoint" );
+        int num = ( int )spt_nodes.size();
         for ( int i = 0 ; i < num ; i++ )
         {
-            xmlNodePtr spt_node = XmlUtil::GetNode( sparpoints_node, "SparPoint", i );
+            xmlNodePtr spt_node = spt_nodes[i];
             if ( spt_node )
             {
                 PolySparPoint* spt = AddPt();
@@ -2876,16 +2875,6 @@ xmlNodePtr FeaPolySpar::DecodeXml( xmlNodePtr & node )
     }
 
     return ps_node;
-}
-
-void FeaPolySpar::ChangeID( const string &id )
-{
-    FeaSlice::ChangeID( id );
-
-    for ( int i = 0; i < m_SparPointVec.size(); i++ )
-    {
-        m_SparPointVec[i]->SetParentContainer( id );
-    }
 }
 
 void FeaPolySpar::UpdateSurface()
@@ -2994,12 +2983,23 @@ void FeaPolySpar::ComputePlanarSurf()
     }
 }
 
+// The structure numbers every spar's points together.
+void FeaPolySpar::ReSuffixPoints()
+{
+    FeaStructure* fea_struct = StructureMgr.GetFeaStruct( m_StructID );
+    if ( fea_struct )
+    {
+        fea_struct->ReSuffixGroupNames();
+    }
+}
+
 PolySparPoint* FeaPolySpar::AddPt()
 {
     PolySparPoint *spt = new PolySparPoint();
     spt->SetParentContainer( m_ID );
 
     m_SparPointVec.push_back( spt );
+    ReSuffixPoints();
     return spt;
 }
 
@@ -3011,6 +3011,7 @@ PolySparPoint* FeaPolySpar::InsertPt( int index )
         rpt->SetParentContainer( m_ID );
 
         m_SparPointVec.insert( m_SparPointVec.begin() + index, rpt );
+        ReSuffixPoints();
         return rpt;
     }
     return nullptr;
@@ -3024,6 +3025,7 @@ void FeaPolySpar::DelPt( int index )
         m_SparPointVec.erase( m_SparPointVec.begin() + index );
 
         delete spt;
+        ReSuffixPoints();
     }
 }
 
@@ -3041,6 +3043,7 @@ int FeaPolySpar::MovePt( int index, int reorder_type )
     if ( ValidPtIndex( index ) )
     {
         int newindx = ReorderVectorIndex( m_SparPointVec, index, reorder_type );
+        ReSuffixPoints();
 
         return newindx;
     }
@@ -3338,6 +3341,7 @@ double FeaRib::GetRibPerU( )
             if ( curr_sec_ind > 0 && curr_sec_ind < wing_sec_span_vec.size() )
             {
                 m_PerU = m_U_sec_min / U_max + ( curr_sec_ind - 1 ) * u_step + ( ( m_AbsCenterLocation() - wing_sec_span_vec[curr_sec_ind - 1] ) / section_span ) * u_step;
+                m_PerU = std::clamp( m_PerU, 0.0, 1.0 );
             }
         }
     }
@@ -3365,8 +3369,9 @@ double FeaRib::GetRibTotalRotation( )
 
             // Find initial rotation (alpha) to perpendicular edge or spar
             double alpha = 0.0;
-            double u_edge_out = m_PerU + 2 * FLT_EPSILON;
-            double u_edge_in = m_PerU - 2 * FLT_EPSILON;
+            // One sided at the ends of the surface.
+            double u_edge_out = std::min( m_PerU + 2 * FLT_EPSILON, 1.0 );
+            double u_edge_in = std::max( m_PerU - 2 * FLT_EPSILON, 0.0 );
 
             double V_min = 0.0;
             double V_max = orig_surf.GetWMax(); // Really should be 4.0
@@ -4012,7 +4017,7 @@ vector < vec3d > FeaFixPoint::GetPntVec( const double & scale )
 
         if ( other_geom )
         {
-            vector <Matrix4d> tmv = other_geom->GetTransMatVec();
+            vector <Matrix4d> tmv = other_geom->GetCopyTransMatVec();
 
             pnt_vec.resize( tmv.size() );
 
@@ -4241,11 +4246,12 @@ xmlNodePtr FeaPartTrim::DecodeXml( xmlNodePtr & node )
     Clear();
 
     xmlNodePtr tl_node = XmlUtil::GetNode( node, "TrimList", 0 );
-    int num_trim = XmlUtil::GetNumNames( tl_node, "TrimPart" );
+    vector< xmlNodePtr > trim_nodes = XmlUtil::GetNodes( tl_node, "TrimPart" );
+    int num_trim = ( int )trim_nodes.size();
 
     for ( int i = 0 ; i < num_trim ; i++ )
     {
-        xmlNodePtr n = XmlUtil::GetNode( tl_node, "TrimPart", i );
+        xmlNodePtr n = trim_nodes[i];
         AddTrimPart(IDMgr.RemapRefID( XmlUtil::FindString( n, "ID", string() ) ) );
     }
 
@@ -4375,6 +4381,11 @@ int FeaPartTrim::CountTrimPlanes()
                 }
             }
         }
+    }
+    // A Trim that names no existing part trims nothing.
+    if ( nsymm < 0 )
+    {
+        return 0;
     }
     return nsymm;
 }
@@ -6290,7 +6301,11 @@ FeaMaterial::FeaMaterial() : ParmContainer()
 
 FeaMaterial::~FeaMaterial()
 {
-
+    for ( int i = 0; i < ( int )m_LayerVec.size(); i++ )
+    {
+        delete m_LayerVec[i];
+    }
+    m_LayerVec.clear();
 }
 
 void FeaMaterial::Update()
@@ -7075,11 +7090,12 @@ xmlNodePtr FeaMaterial::DecodeXml( xmlNodePtr & node )
     {
         m_Description = XmlUtil::FindString( node, "Description", m_Description );
 
-        int numlayers = XmlUtil::GetNumNames( node, "FeaLayerInfo" );
+        vector< xmlNodePtr > layer_info_nodes = XmlUtil::GetNodes( node, "FeaLayerInfo" );
+        int numlayers = ( int )layer_info_nodes.size();
 
         for ( unsigned int i = 0; i < numlayers; i++ )
         {
-            xmlNodePtr layer_info = XmlUtil::GetNode( node, "FeaLayerInfo", i );
+            xmlNodePtr layer_info = layer_info_nodes[i];
 
             if ( layer_info )
             {
@@ -7109,7 +7125,9 @@ FeaLayer* FeaMaterial::AddLayer()
     if ( fealayer )
     {
         fealayer->SetName( string( "Layer" + std::to_string( m_FeaLayerCount ) ), false ); // false is for removeslashes
+        fealayer->SetParentContainer( GetID() );
         m_LayerVec.push_back( fealayer );
+        ReSuffixLayers();
         m_FeaLayerCount++;
     }
 
@@ -7150,7 +7168,16 @@ bool FeaMaterial::DeleteLayer( const string &id )
         }
     }
     m_LayerVec = newlayervec;
+    ReSuffixLayers();
     return delsuccess;
+}
+
+void FeaMaterial::ReSuffixLayers()
+{
+    for ( int i = 0; i < ( int )m_LayerVec.size(); i++ )
+    {
+        m_LayerVec[i]->SetGroupDisplaySuffix( i );
+    }
 }
 
 bool FeaMaterial::ValidLayerInd( int index )
@@ -7166,6 +7193,7 @@ void FeaMaterial::ReorderCurrentLayer( int action )
 {
     int index = GetCurrLayerIndex();
     index = ReorderVectorIndex( m_LayerVec, index, action );
+    ReSuffixLayers();
 
     SetCurrLayerIndex( index );
 }
@@ -7863,6 +7891,7 @@ void FeaConnection::SetDrawObjHighlight ( bool highlight )
 
 FeaAssembly::FeaAssembly( )
 {
+    m_AssemblySettings.SetParentContainer( GetID() );
 }
 
 FeaAssembly::~FeaAssembly()
@@ -7941,11 +7970,12 @@ xmlNodePtr FeaAssembly::DecodeXml( xmlNodePtr & assy_node )
         xmlNodePtr structlist_node = XmlUtil::GetNode( assy_node, "Structure_List", 0 );
         if ( structlist_node )
         {
-            int num_struct = XmlUtil::GetNumNames( structlist_node, "Structure" );
+            vector< xmlNodePtr > struct_nodes = XmlUtil::GetNodes( structlist_node, "Structure" );
+            int num_struct = ( int )struct_nodes.size();
 
             for ( int i = 0; i < num_struct; i++ )
             {
-                xmlNodePtr n = XmlUtil::GetNode( structlist_node, "Structure", i );
+                xmlNodePtr n = struct_nodes[i];
                 m_StructIDVec.push_back( IDMgr.RemapRefID( XmlUtil::FindString( n, "ID", string() ) ) );
             }
         }
@@ -7953,16 +7983,19 @@ xmlNodePtr FeaAssembly::DecodeXml( xmlNodePtr & assy_node )
         xmlNodePtr conlist_node = XmlUtil::GetNode( assy_node, "Connection_List", 0 );
         if ( conlist_node )
         {
-            int num = XmlUtil::GetNumNames( conlist_node, "Connection" );
+            vector< xmlNodePtr > con_nodes = XmlUtil::GetNodes( conlist_node, "Connection" );
+            int num = ( int )con_nodes.size();
 
             for ( int i = 0; i < num; i++ )
             {
-                xmlNodePtr n = XmlUtil::GetNode( conlist_node, "Connection", i );
+                xmlNodePtr n = con_nodes[i];
                 if ( n )
                 {
                     FeaConnection *conn = new FeaConnection();
                     conn->DecodeXml( n );
+                    conn->SetParentContainer( GetID() );
                     m_ConnectionVec.push_back( conn );
+                    ReSuffixConnections();
                 }
             }
         }
@@ -8026,7 +8059,9 @@ void FeaAssembly::AddConnection( const string &startid, const string &startstruc
         conn->m_EndStructID = endstructid;
         conn->m_EndFixPtSurfIndex = endindx;
 
+        conn->SetParentContainer( GetID() );
         m_ConnectionVec.push_back( conn );
+        ReSuffixConnections();
     }
 }
 
@@ -8040,17 +8075,21 @@ void FeaAssembly::DelConnection( int index )
             delete con;
         }
         m_ConnectionVec.erase( m_ConnectionVec.begin() + index );
+        ReSuffixConnections();
+    }
+}
+
+void FeaAssembly::ReSuffixConnections()
+{
+    for ( int i = 0; i < ( int )m_ConnectionVec.size(); i++ )
+    {
+        m_ConnectionVec[i]->SetGroupDisplaySuffix( i );
     }
 }
 
 void FeaAssembly::ResetExportFileNames()
 {
     m_AssemblySettings.ResetExportFileNames( GetName() );
-}
-
-void FeaAssembly::AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id )
-{
-    m_AssemblySettings.AddLinkableParms( linkable_parm_vec, m_ID );
 }
 
 //////////////////////////////////////////////////////
@@ -8060,6 +8099,7 @@ void FeaAssembly::AddLinkableParms( vector< string > & linkable_parm_vec, const 
 FeaBC::FeaBC( const string &structID )
 {
     m_StructID = structID;
+    SetParentContainer( structID );
     m_FeaBCType.Init( "Type", "FeaBC", this, vsp::FEA_BC_STRUCTURE, vsp::FEA_BC_STRUCTURE, vsp::FEA_NUM_BC_TYPES - 1 );
 
     m_ConMode.Init( "ConMode", "FeaBC", this, vsp::FEA_BCM_USER, vsp::FEA_BCM_USER, vsp::FEA_NUM_BCM_MODES - 1 );

@@ -83,8 +83,8 @@ public:
     // structured mesh, which draws nothing.
     static void SetTriDrawObjTypes( vector< DrawObj > &draw_obj_vec, int drawtype );
 
-    // Colour one draw object per subsurface tag, going round the colour wheel.
-    static void SetTagDrawObjColors( vector< DrawObj > &draw_obj_vec, int startdegree, int num_uniq_tags );
+    // Colour one draw object per subsurface tag, in turn from the tag color sequence.
+    static void SetTagDrawObjColors( vector< DrawObj > &draw_obj_vec, int startcolor );
 };
 
 class MeshGeom : public Geom, public TMeshRole
@@ -133,6 +133,8 @@ public:
         return 0;
     }
     virtual int  ReadSTL( const char* file_name );
+    virtual int  BinSTLAttSize( FILE* file_id );
+    virtual void ReadBinSTLBlock( FILE* file_id, TMesh* tMesh, int attSize );
     virtual int  ReadXSec( const char* file_name );
     virtual int  ReadNascart( const char* file_name );
     virtual int  ReadTriFile( const char* file_name );
@@ -155,7 +157,11 @@ public:
     virtual void CreateGeomResults( Results* res );
 
     virtual void CreatePtCloudGeom();
-    virtual string CreateNGonMeshGeom( bool cullfracflag = false, double cullfrac = 0.03, int n_ref = 0, bool FindBodyWakes = false );
+    virtual string CreateNGonMeshGeom( bool cullfracflag = false, double cullfrac = 0.03,
+                                       int n_ref = 0,
+                                       bool FindBodyWakes = false,
+                                       bool mergeDegenTriRegionsFlag = false,
+                                       bool cleanIntersectionsFlag = false, double lenRatio = 0.1 );
 
     virtual void ApplyScale( double currentScale );
 

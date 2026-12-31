@@ -12,6 +12,7 @@
 #define _HAS_STD_BYTE 0
 #endif
 
+#include <algorithm>
 #include <cmath>
 
 #include "APIDefines.h"
@@ -36,6 +37,7 @@ VspAeroControlSurf::VspAeroControlSurf()
     isGrouped = false;
     iReflect = false;
     isHinge = false;
+    isMeshed = true;
 }
 
 bool VspAeroControlSurf::isMatch( const VspAeroControlSurf &cs ) const
@@ -63,6 +65,7 @@ bool VspAeroControlSurf::isMatch( const VspAeroControlSurf &cs ) const
 VSPAEROMgrSingleton::VSPAEROMgrSingleton() : ParmContainer()
 {
     m_Name = "VSPAEROSettings";
+    SetReadsIntoSelf( true );
     string groupname = "VSPAERO";
 
     m_GeomSet.Init( "GeomSet", groupname, this, vsp::SET_NONE, vsp::SET_NONE, vsp::MAX_NUM_SETS );
@@ -88,6 +91,15 @@ VSPAEROMgrSingleton::VSPAEROMgrSingleton() : ParmContainer()
 
     m_FindBodyWakesFlag.Init( "FindBodyWakesFlag", groupname, this, false, false, true );
     m_FindBodyWakesFlag.SetDescript( "Flag to control whether body wakes are detected." );
+
+    m_MergeDegenTriRegionsFlag.Init( "MergeDegenTriRegions", groupname, this, false, false, true );
+    m_MergeDegenTriRegionsFlag.SetDescript( "Flag to control whether merge degenerate triangle regions." );
+
+    m_CleanIntersectionsFlag.Init( "CleanIntersections", groupname, this, false, false, true );
+    m_CleanIntersectionsFlag.SetDescript( "Flag to clean intersections." );
+
+    m_CleanIntersectionsLenRatio.Init( "CleanIntersectionsLenRatio", groupname, this, 0.1, 0.0, 0.5 );
+    m_CleanIntersectionsLenRatio.SetDescript( "Length ratio of intersection segments to clean." );
 
     m_LastPanelMeshGeomId = string();
 
@@ -224,6 +236,35 @@ VSPAEROMgrSingleton::VSPAEROMgrSingleton() : ParmContainer()
     m_CpSliceYAxisFlipFlag.SetDescript( "Flag to Flip Y Axis in Cp Slice Plot" );
     m_CpSlicePlotLinesFlag.Init( "CpSlicePlotLinesFlag", groupname, this, true, false, true );
     m_CpSlicePlotLinesFlag.SetDescript( "Flag to Plot Lines" );
+    m_CpSliceShowPoints.Init( "CpSliceShowPoints", groupname, this, true, false, true );
+    m_CpSliceShowPoints.SetDescript( "Flag to plot points in the Cp Slice plot" );
+
+    m_ConvergenceShowLines.Init( "ConvergenceShowLines", groupname, this, true, false, true );
+    m_ConvergenceShowLines.SetDescript( "Flag to plot lines in the Convergence plot" );
+    m_ConvergenceShowPoints.Init( "ConvergenceShowPoints", groupname, this, true, false, true );
+    m_ConvergenceShowPoints.SetDescript( "Flag to plot points in the Convergence plot" );
+    m_LoadDistShowLines.Init( "LoadDistShowLines", groupname, this, true, false, true );
+    m_LoadDistShowLines.SetDescript( "Flag to plot lines in the Load Distribution plot" );
+    m_LoadDistShowPoints.Init( "LoadDistShowPoints", groupname, this, true, false, true );
+    m_LoadDistShowPoints.SetDescript( "Flag to plot points in the Load Distribution plot" );
+    m_SweepShowLines.Init( "SweepShowLines", groupname, this, true, false, true );
+    m_SweepShowLines.SetDescript( "Flag to plot lines in the Sweep plot" );
+    m_SweepShowPoints.Init( "SweepShowPoints", groupname, this, true, false, true );
+    m_SweepShowPoints.SetDescript( "Flag to plot points in the Sweep plot" );
+    m_UnsteadyShowLines.Init( "UnsteadyShowLines", groupname, this, true, false, true );
+    m_UnsteadyShowLines.SetDescript( "Flag to plot lines in the Unsteady plot" );
+    m_UnsteadyShowPoints.Init( "UnsteadyShowPoints", groupname, this, true, false, true );
+    m_UnsteadyShowPoints.SetDescript( "Flag to plot points in the Unsteady plot" );
+    m_ConvergenceLegend.Init( "ConvergenceLegend", groupname, this, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_OFF );
+    m_ConvergenceLegend.SetDescript( "Legend placement in the Convergence plot" );
+    m_LoadDistLegend.Init( "LoadDistLegend", groupname, this, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_OFF );
+    m_LoadDistLegend.SetDescript( "Legend placement in the Load Distribution plot" );
+    m_SweepLegend.Init( "SweepLegend", groupname, this, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_OFF );
+    m_SweepLegend.SetDescript( "Legend placement in the Sweep plot" );
+    m_CpSliceLegend.Init( "CpSliceLegend", groupname, this, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_OFF );
+    m_CpSliceLegend.SetDescript( "Legend placement in the Cp Slice plot" );
+    m_UnsteadyLegend.Init( "UnsteadyLegend", groupname, this, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_BEST, vsp::RESULTS_LEGEND_OFF );
+    m_UnsteadyLegend.SetDescript( "Legend placement in the Unsteady plot" );
 
     m_UnsteadyXMinIsManual.Init( "m_UnsteadyXMinIsManual", groupname, this, 0, 0, 1 );
     m_UnsteadyXMaxIsManual.Init( "m_UnsteadyXMaxIsManual", groupname, this, 0, 0, 1 );
@@ -245,7 +286,7 @@ VSPAEROMgrSingleton::VSPAEROMgrSingleton() : ParmContainer()
     m_Vref.Init( "Vref", groupname, this, 100, 0, 1e12 );
     m_Vref.SetDescript( "Reference Velocity. Set to Rotor Tip Speed for Hover Analysis (Vinf = 0)" );
     m_ManualVrefFlag.Init( "ManualVrefFlag", groupname, this, false, false, true );
-    m_ManualVrefFlag.SetDescript( "Flag to Set Vref Manually or Automatiacally Equal to Vinf" );
+    m_ManualVrefFlag.SetDescript( "Flag to Set Vref Manually or Automatically Equal to Vinf" );
 
     m_Machref.Init( "Machref", groupname, this, 0.3, 0, 1e12 );
     m_Machref.SetDescript( "Reference Mach Number. Set to Rotor Tip Mach Number for Hover Analysis (Vinf = 0)" );
@@ -504,9 +545,14 @@ xmlNodePtr VSPAEROMgrSingleton::DecodeXml( xmlNodePtr & node )
 
         // Decode Control Surface Groups using Internal Decode Method
         int num_groups = XmlUtil::FindInt( VSPAEROsetnode, "ControlSurfaceGroupCount", 0 );
+        vector< xmlNodePtr > csg_nodes = XmlUtil::GetNodes( VSPAEROsetnode, "Control_Surface_Group" );
         for ( size_t i = 0; i < num_groups; ++i )
         {
-            xmlNodePtr csgnode = XmlUtil::GetNode( VSPAEROsetnode, "Control_Surface_Group", i );
+            xmlNodePtr csgnode = nullptr;
+            if ( i < csg_nodes.size() )
+            {
+                csgnode = csg_nodes[i];
+            }
             if ( csgnode )
             {
                 AddControlSurfaceGroup();
@@ -516,9 +562,14 @@ xmlNodePtr VSPAEROMgrSingleton::DecodeXml( xmlNodePtr & node )
 
         // Decode Rotor Disks using Internal Decode Method
         int num_rotor = XmlUtil::FindInt( VSPAEROsetnode, "RotorDiskCount", 0 );
+        vector< xmlNodePtr > rotor_nodes = XmlUtil::GetNodes( VSPAEROsetnode, "Rotor" );
         for ( size_t i = 0; i < num_rotor; ++i )
         {
-            xmlNodePtr rotornode = XmlUtil::GetNode( VSPAEROsetnode, "Rotor", i );
+            xmlNodePtr rotornode = nullptr;
+            if ( i < rotor_nodes.size() )
+            {
+                rotornode = rotor_nodes[i];
+            }
             if ( rotornode )
             {
                 AddRotorDisk();
@@ -531,9 +582,14 @@ xmlNodePtr VSPAEROMgrSingleton::DecodeXml( xmlNodePtr & node )
         ClearCpSliceVec();
         // Decode CpSlices using Internal Decode Method
         int num_slice = XmlUtil::FindInt( VSPAEROsetnode, "CpSliceCount", 0 );
+        vector< xmlNodePtr > cpslice_nodes = XmlUtil::GetNodes( VSPAEROsetnode, "CpSlice" );
         for ( size_t i = 0; i < num_slice; ++i )
         {
-            xmlNodePtr cpslicenode = XmlUtil::GetNode( VSPAEROsetnode, "CpSlice", i );
+            xmlNodePtr cpslicenode = nullptr;
+            if ( i < cpslice_nodes.size() )
+            {
+                cpslicenode = cpslice_nodes[i];
+            }
             if ( cpslicenode )
             {
                 AddCpSlice();
@@ -543,9 +599,14 @@ xmlNodePtr VSPAEROMgrSingleton::DecodeXml( xmlNodePtr & node )
 
         // Decode Unsteady Groups using Internal Decode Method
         int num_unsteady_groups = XmlUtil::FindInt( VSPAEROsetnode, "UnsteadyGroupCount", 0 );
+        vector< xmlNodePtr > unsteady_nodes = XmlUtil::GetNodes( VSPAEROsetnode, "Unsteady_Group" );
         for ( size_t i = 0; i < num_unsteady_groups; ++i )
         {
-            xmlNodePtr unsteady_node = XmlUtil::GetNode( VSPAEROsetnode, "Unsteady_Group", i );
+            xmlNodePtr unsteady_node = nullptr;
+            if ( i < unsteady_nodes.size() )
+            {
+                unsteady_node = unsteady_nodes[i];
+            }
             if ( unsteady_node )
             {
                 AddUnsteadyGroup();
@@ -921,6 +982,7 @@ void VSPAEROMgrSingleton::UpdateControlSurfaceGroups()
     {
         for ( size_t k = 0; k < m_ControlSurfaceGroupVec[i]->m_ControlSurfVec.size(); ++k )
         {
+            bool found = false;
             for ( size_t j = 0; j < m_CompleteControlSurfaceVec.size(); ++j )
             {
                 // If Control Surface ID AND Reflection Number Match - Replace Subsurf within Control Surface Group
@@ -929,10 +991,18 @@ void VSPAEROMgrSingleton::UpdateControlSurfaceGroups()
                     m_ControlSurfaceGroupVec[i]->m_ControlSurfVec[k].fullName = m_CompleteControlSurfaceVec[j].fullName;
                     m_CompleteControlSurfaceVec[j].isGrouped = true;
                     m_ControlSurfaceGroupVec[i]->m_ControlSurfVec[k].isGrouped = true;
+                    m_ControlSurfaceGroupVec[i]->m_ControlSurfVec[k].isMeshed = m_CompleteControlSurfaceVec[j].isMeshed;
+                    found = true;
                 }
             }
 
-            bool remove_flag = false;
+            // A group holds only control surfaces of the run's sets (UpdateCompleteControlSurfVec).
+            // Hinges are listed only in experimental mode, so without it a hinge member is kept.
+            bool remove_flag = !found;
+            if ( m_ControlSurfaceGroupVec[i]->m_ControlSurfVec[k].isHinge && !VehicleMgr.GetVehicle()->GetExperimental() )
+            {
+                remove_flag = false;
+            }
 
             // Remove Deleted Sub Surfaces and Sub Surfaces with Parent Geoms That No Longer Exist
             Geom* parent = VehicleMgr.GetVehicle()->FindGeom( m_ControlSurfaceGroupVec[i]->m_ControlSurfVec[k].parentGeomId );
@@ -993,6 +1063,57 @@ void VSPAEROMgrSingleton::CleanCompleteControlSurfVec()
     }
 }
 
+// A half model meshes only the triangles at Y >= 0 (Vehicle::WriteVSPGeomFile), so a copy of a
+// control surface is in the mesh when its outline lies on that side.  The outline's mean Y is
+// used, so a rudder on a fin at Y = 0 is kept and the -Y copy of a flap that reaches the root
+// is not.
+static bool ControlSurfOnHalfModelSide( Geom* g, SubSurface* ssurf, size_t iReflect )
+{
+    vector < int > mains;
+    int imain = ssurf->m_MainSurfIndx();
+    if ( imain == -1 )
+    {
+        for ( int i = 0; i < g->GetNumMainSurfs(); i++ )
+        {
+            mains.push_back( i );
+        }
+    }
+    else
+    {
+        mains.push_back( imain );
+    }
+
+    double ysum = 0.0;
+    int npts = 0;
+    vector< SSLineSeg > & segs = ssurf->GetLVec();
+    for ( size_t i = 0; i < mains.size(); i++ )
+    {
+        vector < int > symms;
+        g->GetSymmIndexs( mains[i], symms );
+        if ( iReflect >= symms.size() || !g->GetSurfPtr( symms[ iReflect ] ) )
+        {
+            continue;
+        }
+
+        for ( size_t j = 0; j < segs.size(); j++ )
+        {
+            vector < vec3d > pts;
+            segs[j].GetDOPts( g->GetSurfPtr( symms[ iReflect ] ), g, pts, 3 );
+            for ( size_t k = 0; k < pts.size(); k++ )
+            {
+                ysum += pts[k].y();
+                npts++;
+            }
+        }
+    }
+
+    if ( npts == 0 )
+    {
+        return true;
+    }
+    return ysum / npts >= -1e-5;
+}
+
 void VSPAEROMgrSingleton::UpdateCompleteControlSurfVec()
 {
     m_CompleteControlSurfaceVec.clear();
@@ -1000,12 +1121,32 @@ void VSPAEROMgrSingleton::UpdateCompleteControlSurfVec()
     Vehicle* veh = VehicleMgr.GetVehicle();
     if ( veh )
     {
+        int set = m_GeomSet();
+        int degenset = m_ThinGeomSet();
+
+        if ( m_UseMode() )
+        {
+            Mode *m = ModeMgr.GetMode( m_ModeID );
+            if ( m )
+            {
+                set = m->m_NormalSet();
+                degenset = m->m_DegenSet();
+            }
+        }
+
+        // Control surfaces work only with the run's sets, so only those of the Geoms in them are
+        // listed, grouped and offered for grouping.
+        vector< string > run_geoms = veh->GetGeomSet( set );
+        vector< string > thin_geoms = veh->GetGeomSet( degenset );
+        run_geoms.insert( run_geoms.end(), thin_geoms.begin(), thin_geoms.end() );
+
         vector< string > geom_vec = veh->GetGeomVec();
         for ( size_t i = 0; i < geom_vec.size(); ++i )
         {
             Geom *g = veh->FindGeom( geom_vec[i] );
-            if ( g )
+            if ( g && std::find( run_geoms.begin(), run_geoms.end(), geom_vec[i] ) != run_geoms.end() )
             {
+
                 // A Clone of a hinge articulates its children the same way, so it offers a
                 // control surface too.
                 if ( Geom::CastTo< JointRole >( g ) )
@@ -1044,9 +1185,10 @@ void VSPAEROMgrSingleton::UpdateCompleteControlSurfVec()
                                     char str[256];
                                     snprintf( str, sizeof( str ),  "%s_Surf%zu_%s", g->GetName().c_str(), iReflect, ssurf->GetName().c_str() );
                                     newSurf.fullName = string( str );
-                                    newSurf.parentGeomId = ssurf->GetParentContainer();
+                                    newSurf.parentGeomId = ssurf->GetCompID();
                                     newSurf.iReflect = iReflect;
                                     newSurf.isHinge = false;
+                                    newSurf.isMeshed = !m_Symmetry() || ControlSurfOnHalfModelSide( g, ssurf, iReflect );
 
                                     m_CompleteControlSurfaceVec.push_back( newSurf );
                                 }
@@ -1068,26 +1210,6 @@ vector < VspAeroControlSurf > * VSPAEROMgrSingleton::GetActiveCSVecPtr()
         return & ( m_ControlSurfaceGroupVec[ m_CurrentCSGroupIndex ]->m_ControlSurfVec );
     }
     return nullptr;
-}
-
-void VSPAEROMgrSingleton::AddLinkableParms( vector < string > & linkable_parm_vec, const string & link_container_id )
-{
-    ParmContainer::AddLinkableParms( linkable_parm_vec );
-
-    for ( size_t i = 0; i < m_ControlSurfaceGroupVec.size(); ++i )
-    {
-        m_ControlSurfaceGroupVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-
-    for ( size_t i = 0; i < m_RotorDiskVec.size(); ++i )
-    {
-        m_RotorDiskVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
-
-    for ( size_t i = 0; i < m_CpSliceVec.size(); ++i )
-    {
-        m_CpSliceVec[i]->AddLinkableParms( linkable_parm_vec, m_ID );
-    }
 }
 
 // InitControlSurfaceGroups - creates the initial default grouping for the control surfaces
@@ -1253,6 +1375,7 @@ string VSPAEROMgrSingleton::ComputeGeometry()
     //Update information derived from the degenerate geometry
     UpdateRotorDisks();
     UpdateCompleteControlSurfVec();
+    UpdateControlSurfaceGroups();
 
     UpdateFilenames();
 
@@ -1273,7 +1396,7 @@ string VSPAEROMgrSingleton::ComputeGeometry()
     vector < string > sub_vec;
     for ( size_t iCSG = 0; iCSG < m_ControlSurfaceGroupVec.size(); iCSG++ )
     {
-        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && !m_ControlSurfaceGroupVec[iCSG]->m_ControlSurfVec.empty() )
+        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && m_ControlSurfaceGroupVec[iCSG]->NumMeshed() > 0 )
         {
             for ( size_t i = 0; i < m_ControlSurfaceGroupVec[iCSG]->m_ControlSurfVec.size(); i++ )
             {
@@ -1282,7 +1405,7 @@ string VSPAEROMgrSingleton::ComputeGeometry()
                 // An all-moving surface is driven by a hinge, not by a subsurface, and
                 // carries no SSID.  Pushing its empty ID would make sub_vec non-empty and
                 // so turn on subsurface intersection for a model that has none.
-                if ( cs.isHinge || cs.SSID.empty() )
+                if ( cs.isHinge || cs.SSID.empty() || !cs.isMeshed )
                 {
                     continue;
                 }
@@ -1306,7 +1429,12 @@ string VSPAEROMgrSingleton::ComputeGeometry()
 
     if ( mesh_geom )
     {
-        m_LastPanelMeshGeomId = mesh_geom->CreateNGonMeshGeom( m_CullFracFlag(), m_CullFrac(), m_NRef(), m_FindBodyWakesFlag() );
+        m_LastPanelMeshGeomId = mesh_geom->CreateNGonMeshGeom( m_CullFracFlag(), m_CullFrac(),
+                                                               m_NRef(),
+                                                               m_FindBodyWakesFlag(),
+                                                               m_MergeDegenTriRegionsFlag(),
+                                                               m_CleanIntersectionsFlag(),
+                                                               m_CleanIntersectionsLenRatio() );
 
         NGonMeshGeom* ngon_mesh_geom = ( NGonMeshGeom * ) veh->FindGeom( m_LastPanelMeshGeomId );
 
@@ -1354,6 +1482,18 @@ string VSPAEROMgrSingleton::ComputeGeometry()
     res->Add( new NameValData( "ThinGeometrySet", degenset, "Thin surface geometry Set for analysis." ) );
     res->Add( new NameValData( "VSPGeomFileName", m_VSPGeomFileFull, "CompGeom *.vspgeom file name." ) );
     res->Add( new NameValData( "Mesh_GeomID", m_LastPanelMeshGeomId, "MeshGeom GeomID of mesh created in process." ) );
+
+    int n_one = -1;
+    int n_many = -1;
+    int n_dup = -1;
+    NGonMeshGeom* panel_mesh = dynamic_cast< NGonMeshGeom* >( veh->FindGeom( m_LastPanelMeshGeomId ) );
+    if ( panel_mesh && panel_mesh->m_PGMulti.GetActiveMesh() )
+    {
+        panel_mesh->m_PGMulti.GetActiveMesh()->CountNonManifoldEdges( n_one, n_many, n_dup );
+    }
+    res->Add( new NameValData( "Num_Edges_One_Face", n_one, "Panel mesh edges with fewer than two faces; -1 when there is no panel mesh." ) );
+    res->Add( new NameValData( "Num_Edges_Many_Faces", n_many, "Panel mesh edges with more than two faces; -1 when there is no panel mesh." ) );
+    res->Add( new NameValData( "Num_Duplicate_Edges", n_dup, "Panel mesh node pairs joined by more than one edge; -1 when there is no panel mesh." ) );
 
     return res->GetID();
 
@@ -1506,7 +1646,7 @@ string VSPAEROMgrSingleton::CreateSetupFile()
     unsigned int numUsedCSGs = 0;
     for ( size_t iCSG = 0; iCSG < m_ControlSurfaceGroupVec.size(); iCSG++ )
     {
-        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && !m_ControlSurfaceGroupVec[iCSG]->m_ControlSurfVec.empty() )
+        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && m_ControlSurfaceGroupVec[iCSG]->NumMeshed() > 0 )
         {
             // Don't "use" if no control surfaces are assigned to the group
             numUsedCSGs++;
@@ -1516,7 +1656,7 @@ string VSPAEROMgrSingleton::CreateSetupFile()
     fprintf( case_file, "NumberOfControlGroups = %u \n", numUsedCSGs );
     for ( size_t iCSG = 0; iCSG < m_ControlSurfaceGroupVec.size(); iCSG++ )
     {
-        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && !m_ControlSurfaceGroupVec[iCSG]->m_ControlSurfVec.empty() )
+        if ( m_ControlSurfaceGroupVec[iCSG]->m_IsUsed() && m_ControlSurfaceGroupVec[iCSG]->NumMeshed() > 0 )
         {
             m_ControlSurfaceGroupVec[iCSG]->Write_STP_Data( case_file );
         }
@@ -1681,8 +1821,6 @@ string VSPAEROMgrSingleton::LoadExistingVSPAEROResults()
 {
     // The current base VSPAERO file name and analysis method is used as the basis
     // to identify previous VSPAERO results from.
-    ClearAllPreviousResults();
-
     UpdateFilenames();
 
     ReadSetupFile();
@@ -1814,48 +1952,6 @@ string VSPAEROMgrSingleton::LoadExistingVSPAEROResults()
 
     res->Add( new NameValData( "ResultsVec", res_id_vec, "ID's of VSPAERO analysis results." ) );
     return res->GetID();
-}
-
-void VSPAEROMgrSingleton::ClearAllPreviousResults()
-{
-    ClearCpSliceResults();
-
-    while ( ResultsMgr.GetNumResults( "VSPAERO_History" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_History",  0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Polar" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Polar", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Load" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Load",  0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Stab" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Stab",  0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Group" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Group", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Rotor" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Rotor", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Blade_Avg" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Blade_Avg", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Blade_Last_Rev" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Blade_Last_Rev", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "VSPAERO_Wrapper" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "VSPAERO_Wrapper",  0 ) );
-    }
 }
 
 void VSPAEROMgrSingleton::GetSweepVectors( vector<double> &alphaVec, vector<double> &betaVec, vector<double> &machVec, vector<double> &recrefVec ) const
@@ -2558,6 +2654,93 @@ void VSPAEROMgrSingleton::ReadHistoryFile( const string &filename, vector <strin
 Read .polar file output from VSPAERO
 See: VSP_Solver.C in vspaero project
 *******************************************************/
+//==== A VSPAERO History Result by Its Flow Condition ====//
+struct HistoryCase
+{
+    double m_Alpha;
+    double m_Mach;
+    double m_Beta;
+    int m_Index;          // Its place among the run's results
+    Results* m_Res;
+};
+
+static bool HistoryCaseAlphaLess( const HistoryCase & a, const HistoryCase & b )
+{
+    return a.m_Alpha < b.m_Alpha;
+}
+
+static bool HistoryCaseBelowAlpha( const HistoryCase & c, double alpha )
+{
+    return c.m_Alpha < alpha;
+}
+
+// The history results among res_id_vector, sorted by alpha.
+static vector< HistoryCase > FindHistoryCases( const vector < string > &res_id_vector, double tol )
+{
+    vector< HistoryCase > cases;
+
+    for ( int i = 0; i < ( int )res_id_vector.size(); i++ )
+    {
+        Results* history_res = ResultsMgr.FindResultsPtr( res_id_vector[i] );
+
+        if ( !history_res || history_res->GetName() != "VSPAERO_History" )
+        {
+            continue;
+        }
+
+        NameValData* mach_ptr = history_res->FindPtr( "FC_Mach_" );
+        NameValData* alpha_ptr = history_res->FindPtr( "Alpha" );
+        NameValData* beta_ptr = history_res->FindPtr( "FC_Beta_" );
+
+        if ( !mach_ptr || !alpha_ptr || !beta_ptr )
+        {
+            continue;
+        }
+
+        HistoryCase c;
+        c.m_Mach = mach_ptr->GetDouble( 0 );
+        c.m_Alpha = alpha_ptr->GetDouble( 0 );
+        c.m_Beta = beta_ptr->GetDouble( 0 );
+        c.m_Index = i;
+        c.m_Res = history_res;
+
+        if ( c.m_Mach <= ( 0.001 + tol ) )
+        {
+            // Mach is reported as 0 in the polar but 0.001 in the history file
+            c.m_Mach = 0;
+        }
+
+        cases.push_back( c );
+    }
+
+    std::sort( cases.begin(), cases.end(), HistoryCaseAlphaLess );
+    return cases;
+}
+
+// The first of the cases within tol of mach, alpha and beta, or nullptr.
+static Results* FindHistoryCase( const vector< HistoryCase > & cases, double mach, double alpha, double beta, double tol )
+{
+    Results* found = nullptr;
+    int found_index = 0;
+
+    // Twice tol, so no case within tol is missed by the rounding of the bounds.
+    vector< HistoryCase >::const_iterator iter = std::lower_bound( cases.begin(), cases.end(), alpha - 2 * tol,
+                                                                   HistoryCaseBelowAlpha );
+    for ( ; iter != cases.end() && iter->m_Alpha <= alpha + 2 * tol; ++iter )
+    {
+        if ( ( abs( iter->m_Mach - mach ) < tol ) && ( abs( iter->m_Alpha - alpha ) < tol ) && ( abs( iter->m_Beta - beta ) < tol ) )
+        {
+            if ( !found || iter->m_Index < found_index )
+            {
+                found = iter->m_Res;
+                found_index = iter->m_Index;
+            }
+        }
+    }
+
+    return found;
+}
+
 void VSPAEROMgrSingleton::ReadPolarFile( const string &filename, vector <string> &res_id_vector ) const
 {
     FILE *fp = nullptr;
@@ -2577,7 +2760,9 @@ void VSPAEROMgrSingleton::ReadPolarFile( const string &filename, vector <string>
     int num_polar_col = 48; // number of columns in the file
 
     double tol = 1e-8; // tolerance for comparing values to account for machine precision errors
-    int num_history_res = ResultsMgr.GetNumResults( "VSPAERO_History" );
+
+    // This run's history results, which the rows of the other ReCref copy.
+    vector< HistoryCase > history_cases = FindHistoryCases( res_id_vector, tol );
 
     // Read in all of the data into the results manager
     char seps[] = " :,\t\n";
@@ -2696,111 +2881,13 @@ void VSPAEROMgrSingleton::ReadPolarFile( const string &filename, vector <string>
                         Ew.push_back(      std::stod( data_string_array[icol] ) ); icol++;
                         StallFactor.push_back(      std::stod( data_string_array[icol] ) ); icol++;
 
-                        if ( ( abs( Re_1e6.back() - Re_1e6[0] ) > tol ) && num_history_res > 0 )
+                        if ( ( abs( Re_1e6.back() - Re_1e6[0] ) > tol ) && !history_cases.empty() )
                         {
                             // Find history result with matching mach, beta, and alpha
-                            for ( size_t i = 0; i < num_history_res; i++ )
+                            Results* history_res = FindHistoryCase( history_cases, Mach.back(), Alpha.back(), Beta.back(), tol );
+                            if ( history_res )
                             {
-                                Results* history_res = ResultsMgr.FindResults( "VSPAERO_History", i );
-
-                                if ( !history_res )
-                                {
-                                    continue;
-                                }
-
-                                NameValData* mach_ptr = history_res->FindPtr( "FC_Mach_" );
-                                NameValData* alpha_ptr = history_res->FindPtr( "Alpha" );
-                                NameValData* beta_ptr = history_res->FindPtr( "FC_Beta_" );
-
-                                if ( !mach_ptr || !alpha_ptr || !beta_ptr )
-                                {
-                                    continue;
-                                }
-
-                                double mach = mach_ptr->GetDouble( 0 );
-                                double alpha = alpha_ptr->GetDouble( 0 );
-                                double beta = beta_ptr->GetDouble( 0 );
-
-                                if ( mach <= ( 0.001 + tol ) )
-                                {
-                                    // Mach is reported as 0 in the polar but 0.001 in the history file
-                                    mach = 0;
-                                }
-
-                                if ( ( abs( mach - Mach.back() ) < tol ) && ( abs( alpha - Alpha.back() ) < tol ) && ( abs( beta - Beta.back() ) < tol ) )
-                                {
-                                    // Generate new *.history results for multiple ReCref inputs since VSPAERO only outputs a result for the first ReCref
-                                    Results* new_history_res = ResultsMgr.CreateResults( "VSPAERO_History", "VSPAERO additional history results to capture ReCref variation." );
-                                    res_id_vector.push_back( new_history_res->GetID() );
-
-                                    new_history_res->Add( new NameValData( "FC_ReCref_", ( 1e6 * Re_1e6.back() ), "Reynolds number." ) );
-
-                                    int num_wake = (int)alpha_ptr->GetDoubleData().size();
-
-                                    NameValData* cdo_ptr = history_res->FindPtr( "CDo" );
-                                    NameValData* cdtot_ptr = history_res->FindPtr( "CDtot" );
-                                    NameValData* l_d_ptr = history_res->FindPtr( "L/D" );
-
-                                    vector < string > data_names = history_res->GetAllDataNames();
-
-                                    // Copy ReCref dependent results from polar to history file. Copy non-dependent results from 
-                                    // history case that matches alpha, beta, and mach
-                                    for ( size_t j = 0; j < data_names.size(); j++ )
-                                    {
-                                        // Calculate wake iteration convergence differences - ReCref scales CDo, CDtot, and L_D
-                                        if ( cdo_ptr && strcmp( data_names[j].c_str(), "CDo" ) == 0 )
-                                        {
-                                            vector < double > history_cdo_vec = cdo_ptr->GetDoubleData();
-                                            vector < double > cdo_vec( num_wake, CDo.back() );
-
-                                            for ( size_t k = 0; k < history_cdo_vec.size() - 1; k++ )
-                                            {
-                                                cdo_vec[k] = cdo_vec[k] - ( history_cdo_vec.back() - history_cdo_vec[k] );
-                                            }
-
-                                            new_history_res->Add( new NameValData( data_names[j], cdo_vec, "Parasite drag coefficient." ) );
-                                        }
-                                        else if ( cdtot_ptr && strcmp( data_names[j].c_str(), "CDtot" ) == 0 )
-                                        {
-                                            vector < double > history_ctot_vec = cdtot_ptr->GetDoubleData();
-                                            vector < double > ctot_vec( num_wake, CDtot.back() );
-
-                                            for ( size_t k = 0; k < history_ctot_vec.size() - 1; k++ )
-                                            {
-                                                ctot_vec[k] = ctot_vec[k] - ( history_ctot_vec.back() - history_ctot_vec[k] );
-                                            }
-
-                                            new_history_res->Add( new NameValData( data_names[j], ctot_vec, "Total drag coefficient." ) );
-                                        }
-                                        else if ( l_d_ptr && strcmp( data_names[j].c_str(), "L/D" ) == 0 )
-                                        {
-                                            vector < double > history_l_d_vec = l_d_ptr->GetDoubleData();
-                                            vector < double > ld_vec( num_wake, LoD.back() );
-
-                                            for ( size_t k = 0; k < history_l_d_vec.size() - 1; k++ )
-                                            {
-                                                ld_vec[k] = ld_vec[k] - ( history_l_d_vec.back() - history_l_d_vec[k] );
-                                            }
-
-                                            new_history_res->Add( new NameValData( data_names[j], ld_vec, "Lift to drag ratio." ) );
-                                        }
-                                        else if ( strcmp( data_names[j].c_str(), "FC_ReCref_" ) != 0 )
-                                        {
-                                            NameValData* nvd = history_res->FindPtr( data_names[j] );
-                                            if ( !nvd )
-                                            {
-                                                continue;
-                                            }
-
-                                            NameValData* nvdcopy = new NameValData();
-                                            nvdcopy->CopyFrom( nvd );
-
-                                            new_history_res->Add( nvdcopy ); // q: do we need a copy here?
-                                        }
-                                    }
-
-                                    break;
-                                }
+                                AddReCrefHistory( history_res, Re_1e6.back(), CDo.back(), CDtot.back(), LoD.back(), res_id_vector );
                             }
                         }
 
@@ -2859,6 +2946,82 @@ void VSPAEROMgrSingleton::ReadPolarFile( const string &filename, vector <string>
     } //end for while !feof(fp)
 
     std::fclose( fp );
+}
+
+//==== Copy a History Result For Another ReCref ====//
+void VSPAEROMgrSingleton::AddReCrefHistory( Results* history_res, double recref_1e6, double cdo, double cdtot, double lod,
+                                            vector < string > &res_id_vector ) const
+{
+    // Generate new *.history results for multiple ReCref inputs since VSPAERO only outputs a result for the first ReCref
+    Results* new_history_res = ResultsMgr.CreateResults( "VSPAERO_History", "VSPAERO additional history results to capture ReCref variation." );
+    res_id_vector.push_back( new_history_res->GetID() );
+
+    new_history_res->Add( new NameValData( "FC_ReCref_", ( 1e6 * recref_1e6 ), "Reynolds number." ) );
+
+    NameValData* alpha_ptr = history_res->FindPtr( "Alpha" );
+    int num_wake = (int)alpha_ptr->GetDoubleData().size();
+
+    NameValData* cdo_ptr = history_res->FindPtr( "CDo" );
+    NameValData* cdtot_ptr = history_res->FindPtr( "CDtot" );
+    NameValData* l_d_ptr = history_res->FindPtr( "L/D" );
+
+    vector < string > data_names = history_res->GetAllDataNames();
+
+    // Copy ReCref dependent results from polar to history file. Copy non-dependent results from 
+    // history case that matches alpha, beta, and mach
+    for ( size_t j = 0; j < data_names.size(); j++ )
+    {
+        // Calculate wake iteration convergence differences - ReCref scales CDo, CDtot, and L_D
+        if ( cdo_ptr && strcmp( data_names[j].c_str(), "CDo" ) == 0 )
+        {
+            vector < double > history_cdo_vec = cdo_ptr->GetDoubleData();
+            vector < double > cdo_vec( num_wake, cdo );
+
+            for ( size_t k = 0; k + 1 < history_cdo_vec.size(); k++ )
+            {
+                cdo_vec[k] = cdo_vec[k] - ( history_cdo_vec.back() - history_cdo_vec[k] );
+            }
+
+            new_history_res->Add( new NameValData( data_names[j], cdo_vec, "Parasite drag coefficient." ) );
+        }
+        else if ( cdtot_ptr && strcmp( data_names[j].c_str(), "CDtot" ) == 0 )
+        {
+            vector < double > history_ctot_vec = cdtot_ptr->GetDoubleData();
+            vector < double > ctot_vec( num_wake, cdtot );
+
+            for ( size_t k = 0; k + 1 < history_ctot_vec.size(); k++ )
+            {
+                ctot_vec[k] = ctot_vec[k] - ( history_ctot_vec.back() - history_ctot_vec[k] );
+            }
+
+            new_history_res->Add( new NameValData( data_names[j], ctot_vec, "Total drag coefficient." ) );
+        }
+        else if ( l_d_ptr && strcmp( data_names[j].c_str(), "L/D" ) == 0 )
+        {
+            vector < double > history_l_d_vec = l_d_ptr->GetDoubleData();
+            vector < double > ld_vec( num_wake, lod );
+
+            for ( size_t k = 0; k + 1 < history_l_d_vec.size(); k++ )
+            {
+                ld_vec[k] = ld_vec[k] - ( history_l_d_vec.back() - history_l_d_vec[k] );
+            }
+
+            new_history_res->Add( new NameValData( data_names[j], ld_vec, "Lift to drag ratio." ) );
+        }
+        else if ( strcmp( data_names[j].c_str(), "FC_ReCref_" ) != 0 )
+        {
+            NameValData* nvd = history_res->FindPtr( data_names[j] );
+            if ( !nvd )
+            {
+                continue;
+            }
+
+            NameValData* nvdcopy = new NameValData();
+            nvdcopy->CopyFrom( nvd );
+
+            new_history_res->Add( nvdcopy ); // q: do we need a copy here?
+        }
+    }
 }
 
 /*******************************************************
@@ -3573,8 +3736,16 @@ int VSPAEROMgrSingleton::ExportResultsToCSV( const string &fileName )
         fprintf( stderr, "WARNING %d: ""VSPAERO_Wrapper"" result contains no child results \n\tFile: %s \tLine:%d\n", retVal, __FILE__, __LINE__ );
     }
 
-    // Get CP Slice results if available
-    string CPresId = ResultsMgr.FindLatestResultsID( "CpSlice_Wrapper" );
+    // Get this run's CP Slice results if available
+    string CPresId;
+    for ( size_t i = 0; i < resIdVector.size(); i++ )
+    {
+        Results* kid = ResultsMgr.FindResultsPtr( resIdVector[i] );
+        if ( kid && kid->GetName() == "CpSlice_Wrapper" )
+        {
+            CPresId = resIdVector[i];
+        }
+    }
     if ( !CPresId.empty() )
     {
         vector < string > caseIdVector = ResultsMgr.GetStringResults( CPresId, "CpSlice_Case_ID_Vec" );
@@ -3607,6 +3778,22 @@ bool VSPAEROMgrSingleton::ValidRotorDiskIndex( int index )
     }
 
     return false;
+}
+
+void VSPAEROMgrSingleton::UpdateCpSliceSuffix()
+{
+    for ( int i = 0 ; i < ( int )m_CpSliceVec.size(); ++i )
+    {
+        m_CpSliceVec[i]->SetGroupDisplaySuffix( i );
+    }
+}
+
+void VSPAEROMgrSingleton::UpdateUnsteadyGroupSuffix()
+{
+    for ( int i = 0 ; i < ( int )m_UnsteadyGroupVec.size(); ++i )
+    {
+        m_UnsteadyGroupVec[i]->SetGroupDisplaySuffix( i );
+    }
 }
 
 void VSPAEROMgrSingleton::UpdateRotorDiskSuffix()
@@ -3794,7 +3981,7 @@ vector < VspAeroControlSurf > VSPAEROMgrSingleton::GetAvailableCSVec()
             }
         }
 
-        if ( !grouped )
+        if ( !grouped && m_CompleteControlSurfaceVec[i].isMeshed )
         {
             ungrouped_cs.push_back( m_CompleteControlSurfaceVec[i] );
         }
@@ -4168,19 +4355,6 @@ void VSPAEROMgrSingleton::ExecuteQuadTreeSlicer( FILE * logFile )
     }
 }
 
-void VSPAEROMgrSingleton::ClearCpSliceResults()
-{
-    // Clear previous results
-    while ( ResultsMgr.GetNumResults( "CpSlicer_Case" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "CpSlicer_Case", 0 ) );
-    }
-    while ( ResultsMgr.GetNumResults( "CpSlice_Wrapper" ) > 0 )
-    {
-        ResultsMgr.DeleteResult( ResultsMgr.FindResultsID( "CpSlice_Wrapper", 0 ) );
-    }
-}
-
 void VSPAEROMgrSingleton::CreateCutsFile()
 {
     Vehicle *veh = VehicleMgr.GetVehicle();
@@ -4267,6 +4441,7 @@ void VSPAEROMgrSingleton::DelCpSlice( int ind )
     {
         delete m_CpSliceVec[ind];
         m_CpSliceVec.erase( m_CpSliceVec.begin() + ind );
+        UpdateCpSliceSuffix();
     }
 }
 
@@ -4436,6 +4611,7 @@ void VSPAEROMgrSingleton::DeleteUnsteadyGroup( const vector <int> &ind_vec )
         }
     }
     m_UnsteadyGroupVec = tempvec;
+    UpdateUnsteadyGroupSuffix();
 }
 
 UnsteadyGroup* VSPAEROMgrSingleton::AddUnsteadyGroup()
@@ -4580,7 +4756,7 @@ map < pair < string, int >, vector < int > > VSPAEROMgrSingleton::GetVSPAEROGeom
 
         // Human and Mesh types will run in VSPAERO panel method... support accordingly
         size_t num_surf = 0;
-        if ( geom->GetBehaviorType() == HUMAN_GEOM_TYPE )
+        if ( geom->GetBehaviorType() == HUMAN_GEOM_TYPE && geom->isNonSurfaceType() )
         {
             num_surf = 1;
         }
@@ -4913,6 +5089,7 @@ void VSPAEROMgrSingleton::UpdateUnsteadyGroups()
         {
             m_UnsteadyGroupVec.erase( m_UnsteadyGroupVec.begin() + fixed_group_index );
             m_UnsteadyGroupVec.insert( m_UnsteadyGroupVec.begin(), fixed_group );
+            UpdateUnsteadyGroupSuffix();
         }
     }
 
@@ -5477,16 +5654,16 @@ void VSPAEROMgrSingleton::ReadRotorResFile( const string &filename, vector <stri
                 res->Add( new NameValData( "Diameter", Diameter, "Rotor diameter." ) );
                 res->Add( new NameValData( "RPM", RPM, "Rotation speed, revolutions per minute." ) );
                 res->Add( new NameValData( "TipVel", TipVel, "Rotor tip speed." ) );
-                res->Add( new NameValData( "CNo_H", CNo_H, "Viscous contribution to normal force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CSo_H", CSo_H, "Viscous contribution to side force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CTo_H", CTo_H, "Viscous contribution to thrust coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CQo_H", CQo_H, "Viscous contribution to torque coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CPo_H", CPo_H, "Viscous contribution to power coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CN_H", CN_H, "Normal force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CS_H", CS_H, "Side force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CT_H", CT_H, "Thrust coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CQ_H", CQ_H, "Torque coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CP_H", CP_H, "Power coefficient, helicoter convention." ) );
+                res->Add( new NameValData( "CNo_H", CNo_H, "Viscous contribution to normal force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CSo_H", CSo_H, "Viscous contribution to side force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CTo_H", CTo_H, "Viscous contribution to thrust coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CQo_H", CQo_H, "Viscous contribution to torque coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CPo_H", CPo_H, "Viscous contribution to power coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CN_H", CN_H, "Normal force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CS_H", CS_H, "Side force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CT_H", CT_H, "Thrust coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CQ_H", CQ_H, "Torque coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CP_H", CP_H, "Power coefficient, helicopter convention." ) );
             }
             else if ( data_string_array.size() == num_load_last_rev_data_col )
             {
@@ -5552,16 +5729,16 @@ void VSPAEROMgrSingleton::ReadRotorResFile( const string &filename, vector <stri
                 res->Add( new NameValData( "Diameter", Diameter, "Rotor diameter" ) );
                 res->Add( new NameValData( "RPM", RPM, "Rotation speed, revolutions per minute." ) );
                 res->Add( new NameValData( "TipVel", TipVel, "Rotor tip speed." ) );
-                res->Add( new NameValData( "CNo_H", CNo_H, "Viscous contribution to normal force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CSo_H", CSo_H, "Viscous contribution to side force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CTo_H", CTo_H, "Viscous contribution to thrust coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CQo_H", CQo_H, "Viscous contribution to torque coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CPo_H", CPo_H, "Viscous contribution to power coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CN_H", CN_H, "Normal force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CS_H", CS_H, "Side force coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CT_H", CT_H, "Thrust coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CQ_H", CQ_H, "Torque coefficient, helicoter convention." ) );
-                res->Add( new NameValData( "CP_H", CP_H, "Power coefficient, helicoter convention." ) );
+                res->Add( new NameValData( "CNo_H", CNo_H, "Viscous contribution to normal force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CSo_H", CSo_H, "Viscous contribution to side force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CTo_H", CTo_H, "Viscous contribution to thrust coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CQo_H", CQo_H, "Viscous contribution to torque coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CPo_H", CPo_H, "Viscous contribution to power coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CN_H", CN_H, "Normal force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CS_H", CS_H, "Side force coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CT_H", CT_H, "Thrust coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CQ_H", CQ_H, "Torque coefficient, helicopter convention." ) );
+                res->Add( new NameValData( "CP_H", CP_H, "Power coefficient, helicopter convention." ) );
             }
         }
     } //end for while !feof(fp)
@@ -5578,6 +5755,10 @@ void VSPAEROMgrSingleton::ReadRotorResFile( const string &filename, vector <stri
 CpSlice::CpSlice() : ParmContainer()
 {
     m_Name = "CpSlice";
+
+    // A read deletes the slices before it decodes the file's, so the ID a slice holds passes
+    // to the one that replaces it.
+    SetReadsIntoSelf( true );
 
     m_CutType.Init( "CutType", "CpSlice", this, vsp::Y_DIR, vsp::X_DIR, vsp::Z_DIR );
     m_CutType.SetDescript( "Perpendicular Axis for the Cut" );
@@ -5964,6 +6145,15 @@ void PropDriverGroup::UpdateGroup( vector< string > parmIDs )
 
 bool PropDriverGroup::ValidDrivers( vector< int > choices )
 {
+    // Check that every selection is a driver of this group.
+    for( int i = 0; i < (int)choices.size(); i++ )
+    {
+        if( choices[i] < 0 || choices[i] >= (int)m_Nvar )
+        {
+            return false;
+        }
+    }
+
     // Check for duplicate selections.
     for( int i = 0; i < (int)choices.size() - 1; i++ )
     {
@@ -6260,15 +6450,7 @@ xmlNodePtr RotorDisk::DecodeXml( xmlNodePtr & node )
 void RotorDisk::SetGroupDisplaySuffix(int num)
 {
     m_GroupSuffix = num;
-    //==== Assign Group Suffix To All Parms ====//
-    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
-    {
-        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-        if ( p )
-        {
-            p->SetGroupDisplaySuffix( num );
-        }
-    }
+    ParmContainer::SetGroupDisplaySuffix( num );
 }
 
 /*##############################################################################
@@ -6315,28 +6497,50 @@ void ControlSurfaceGroup::Write_STP_Data( FILE *InputFile )
     StringUtil::change_space_to_underscore( nospacename );
     fprintf( InputFile, "%s\n", nospacename.c_str() );
 
-    // surface names ( Cannot have trailing commas )
-    unsigned int i = 0;
-    for ( i = 0; i < m_ControlSurfVec.size() - 1; i++ )
+    // The surfaces a run meshes, with their deflection mixing gains, comma separated with no
+    // trailing comma.
+    string names;
+    string gains;
+    char gain[64];
+    for ( size_t i = 0; i < m_ControlSurfVec.size(); i++ )
     {
+        if ( !m_ControlSurfVec[i].isMeshed )
+        {
+            continue;
+        }
+
+        if ( !names.empty() )
+        {
+            names += ",";
+            gains += ", ";
+        }
+
         nospacename = m_ControlSurfVec[i].fullName;
         StringUtil::change_space_to_underscore( nospacename );
-        fprintf( InputFile, "%s,", nospacename.c_str() );
-    }
-    nospacename = m_ControlSurfVec[i++].fullName;
-    StringUtil::change_space_to_underscore( nospacename );
-    fprintf( InputFile, "%s\n", nospacename.c_str() );
+        names += nospacename;
 
-    // deflection mixing gains ( Cannot have trailing commas )
-    for ( i = 0; i < m_DeflectionGainVec.size() - 1; i++ )
-    {
-        fprintf( InputFile, "%.17g, ", m_DeflectionGainVec[i]->Get() );
+        snprintf( gain, sizeof( gain ), "%.17g", m_DeflectionGainVec[i]->Get() );
+        gains += gain;
     }
-    fprintf( InputFile, "%.17g\n", m_DeflectionGainVec[i++]->Get() );
+    fprintf( InputFile, "%s\n", names.c_str() );
+    fprintf( InputFile, "%s\n", gains.c_str() );
 
     // group deflection angle
     fprintf( InputFile, "%.17g\n", m_DeflectionAngle() );
 
+}
+
+int ControlSurfaceGroup::NumMeshed() const
+{
+    int n = 0;
+    for ( size_t i = 0; i < m_ControlSurfVec.size(); i++ )
+    {
+        if ( m_ControlSurfVec[i].isMeshed )
+        {
+            n++;
+        }
+    }
+    return n;
 }
 
 xmlNodePtr ControlSurfaceGroup::EncodeXml( xmlNodePtr & node )
@@ -6377,9 +6581,14 @@ xmlNodePtr ControlSurfaceGroup::DecodeXml( xmlNodePtr & node )
         m_ParentGeomBaseID = IDMgr.RemapRefID( XmlUtil::FindString( node, "ParentGeomBase", ParentGeomID ) );
 
         nControlSubSurfaces = XmlUtil::FindInt( node, "NumberOfControlSubSurfaces", nControlSubSurfaces );
+        vector< xmlNodePtr > cs_nodes = XmlUtil::GetNodes( node, "Control_Surface" );
         for ( size_t i = 0; i < nControlSubSurfaces; ++i )
         {
-            xmlNodePtr csnode = XmlUtil::GetNode( node, "Control_Surface", i );
+            xmlNodePtr csnode = nullptr;
+            if ( i < cs_nodes.size() )
+            {
+                csnode = cs_nodes[i];
+            }
 
             newSurf.SSID = IDMgr.RemapRefID( XmlUtil::FindString( csnode, "SSID", SSID ) );
             newSurf.parentGeomId = IDMgr.RemapRefID( XmlUtil::FindString( csnode, "ParentGeomID", ParentGeomID ) );
@@ -6438,15 +6647,7 @@ void ControlSurfaceGroup::RemoveControlSurface( const VspAeroControlSurf &contro
 void ControlSurfaceGroup::SetGroupDisplaySuffix( int num )
 {
     m_GroupSuffix = num;
-    //==== Assign Group Suffix To All Parms ====//
-    for ( int i = 0 ; i < ( int )m_ParmVec.size() ; i++ )
-    {
-        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-        if ( p )
-        {
-            p->SetGroupDisplaySuffix( num );
-        }
-    }
+    ParmContainer::SetGroupDisplaySuffix( num );
 }
 
 /*##############################################################################
@@ -6555,9 +6756,14 @@ xmlNodePtr UnsteadyGroup::DecodeXml( xmlNodePtr& node )
     {
         unsigned int nComponents = XmlUtil::FindInt( node, "NumberOfComponents", 0 );
 
+        vector< xmlNodePtr > comp_nodes = XmlUtil::GetNodes( node, "Component" );
         for ( size_t i = 0; i < nComponents; ++i )
         {
-            xmlNodePtr csnode = XmlUtil::GetNode( node, "Component", i );
+            xmlNodePtr csnode = nullptr;
+            if ( i < comp_nodes.size() )
+            {
+                csnode = comp_nodes[i];
+            }
 
             string compID = IDMgr.RemapRefID( XmlUtil::FindString( csnode, "CompID", "" ) );
             int surf_index = XmlUtil::FindInt( csnode, "SurfIndex", 1 );

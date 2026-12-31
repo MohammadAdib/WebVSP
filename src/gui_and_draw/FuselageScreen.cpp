@@ -16,7 +16,7 @@ using namespace vsp;
 
 
 //==== Constructor ====//
-FuselageScreen::FuselageScreen( ScreenMgr* mgr ) : ChevronScreen( mgr, 460, 800, "Fuselage" )
+FuselageScreen::FuselageScreen( ScreenMgr* mgr ) : ChevronScreen( mgr, 510, 800, "Fuselage", "FuselageStack.html" )
 {
     m_CurrDisplayGroup = nullptr;
 
@@ -41,35 +41,33 @@ FuselageScreen::FuselageScreen( ScreenMgr* mgr ) : ChevronScreen( mgr, 460, 800,
     m_DesignLayout.AddYGap();
     m_DesignLayout.AddDividerBox( "Tip Treatment" );
 
-    m_NoseCapTypeChoice.AddItem( "None", vsp::NO_END_CAP );
-    m_NoseCapTypeChoice.AddItem( "Flat", vsp::FLAT_END_CAP );
-    m_NoseCapTypeChoice.AddItem( "Round", vsp::ROUND_END_CAP );
-    m_NoseCapTypeChoice.AddItem( "Edge", vsp::EDGE_END_CAP );
-    m_NoseCapTypeChoice.AddItem( "Sharp", vsp::SHARP_END_CAP );
-    m_DesignLayout.AddChoice(m_NoseCapTypeChoice, "Nose Cap Type");
+    int cap_button_w = m_DesignLayout.GetButtonWidth();
 
-    m_DesignLayout.AddSlider( m_NoseCapLenSlider, "Length", 1, "%6.5f" );
-    m_DesignLayout.AddSlider( m_NoseCapOffsetSlider, "Offset", 1, "%6.5f" );
-    m_DesignLayout.AddSlider( m_NoseCapStrengthSlider, "Strength", 1, "%6.5f" );
-    m_DesignLayout.AddButton( m_NoseCapSweepFlagButton, "Sweep Stretch" );
+    m_DesignLayout.SetFitWidthFlag( false );
+    m_DesignLayout.SetSameLineFlag( true );
+    m_DesignLayout.AddLabel( "Nose at Origin:", m_DesignLayout.GetChoiceButtonWidth() );
+    m_DesignLayout.SetButtonWidth( m_DesignLayout.GetRemainX() / 3 );
+    m_DesignLayout.AddButton( m_NoseOriginXToggle, "X" );
+    m_DesignLayout.AddButton( m_NoseOriginYToggle, "Y" );
+    m_DesignLayout.AddButton( m_NoseOriginZToggle, "Z" );
+    m_DesignLayout.ForceNewLine();
+
+    m_DesignLayout.SetFitWidthFlag( true );
+    m_DesignLayout.SetSameLineFlag( false );
 
     m_DesignLayout.AddYGap();
 
-    m_TailCapTypeChoice.AddItem( "None", vsp::NO_END_CAP );
-    m_TailCapTypeChoice.AddItem( "Flat", vsp::FLAT_END_CAP );
-    m_TailCapTypeChoice.AddItem( "Round", vsp::ROUND_END_CAP );
-    m_TailCapTypeChoice.AddItem( "Edge", vsp::EDGE_END_CAP );
-    m_TailCapTypeChoice.AddItem( "Sharp", vsp::SHARP_END_CAP );
-    m_DesignLayout.AddChoice(m_TailCapTypeChoice, "Tail Cap Type");
+    m_NoseCapGUI.Build( m_DesignLayout, this, "Nose Cap Type" );
 
-    m_DesignLayout.AddSlider( m_TailCapLenSlider, "Length", 1, "%6.5f" );
-    m_DesignLayout.AddSlider( m_TailCapOffsetSlider, "Offset", 1, "%6.5f" );
-    m_DesignLayout.AddSlider( m_TailCapStrengthSlider, "Strength", 1, "%6.5f" );
-    m_DesignLayout.AddButton( m_TailCapSweepFlagButton, "Sweep Stretch" );
+    m_DesignLayout.AddYGap();
+
+    m_TailCapGUI.Build( m_DesignLayout, this, "Tail Cap Type" );
 
     m_DesignLayout.AddYGap();
 
     m_DesignLayout.AddSlider( m_CapTessSlider, "Cap Tess", 10, "%3.0f" );
+
+    m_DesignLayout.SetButtonWidth( cap_button_w );
 
     BuildEngineGUI( m_DesignLayout );
 
@@ -92,8 +90,11 @@ FuselageScreen::FuselageScreen( ScreenMgr* mgr ) : ChevronScreen( mgr, 460, 800,
     m_XSecLayout.AddYGap();
     int tess_w = m_XSecLayout.GetButtonWidth();
     m_XSecLayout.AddSlider( m_SectUTessSlider, "Num U", 20, " %5.0f" );
-    m_XSecLayout.AddSlider( m_FwdClusterSlider, "Fwd. Cluster", 1, "%6.5f" );
+    m_XSecLayout.SetSameLineFlag( true );
+    m_XSecLayout.AddSlider( m_FwdClusterSlider, "Fwd. Cluster", 1, "%6.5f", m_XSecLayout.GetW() * 0.5 );
     m_XSecLayout.AddSlider( m_AftClusterSlider, "Aft Cluster", 1, "%6.5f" );
+    m_XSecLayout.ForceNewLine();
+    m_XSecLayout.SetSameLineFlag( false );
     m_XSecLayout.AddYGap();
 
     m_XSecLayout.SetButtonWidth( 50 );
@@ -110,6 +111,7 @@ FuselageScreen::FuselageScreen( ScreenMgr* mgr ) : ChevronScreen( mgr, 460, 800,
 
     m_XSecLayout.AddYGap();
 
+    m_XSecCurveCopyPasteActive = true;
     AddXSecLayout();
 }
 
@@ -151,24 +153,14 @@ bool FuselageScreen::Update()
     m_DesignPolicyChoice.Update( fuselage_ptr->m_OrderPolicy.GetID() );
 
 
-    m_NoseCapTypeChoice.Update( fuselage_ptr->m_CapUMinOption.GetID() );
-    m_TailCapTypeChoice.Update( fuselage_ptr->m_CapUMaxOption.GetID() );
-
     m_CapTessSlider.Update( fuselage_ptr->m_CapUMinTess.GetID() );
 
-    m_NoseCapLenSlider.Update( fuselage_ptr->m_CapUMinLength.GetID() );
-    m_NoseCapOffsetSlider.Update( fuselage_ptr->m_CapUMinOffset.GetID() );
-    m_NoseCapStrengthSlider.Update( fuselage_ptr->m_CapUMinStrength.GetID() );
-    m_NoseCapSweepFlagButton.Update( fuselage_ptr->m_CapUMinSweepFlag.GetID() );
+    m_NoseOriginXToggle.Update( fuselage_ptr->m_NoseOriginXFlag.GetID() );
+    m_NoseOriginYToggle.Update( fuselage_ptr->m_NoseOriginYFlag.GetID() );
+    m_NoseOriginZToggle.Update( fuselage_ptr->m_NoseOriginZFlag.GetID() );
 
-    UpdateCapControls( fuselage_ptr->m_CapUMinOption(), m_NoseCapLenSlider, m_NoseCapOffsetSlider, m_NoseCapStrengthSlider, m_NoseCapSweepFlagButton );
-
-    m_TailCapLenSlider.Update( fuselage_ptr->m_CapUMaxLength.GetID() );
-    m_TailCapOffsetSlider.Update( fuselage_ptr->m_CapUMaxOffset.GetID() );
-    m_TailCapStrengthSlider.Update( fuselage_ptr->m_CapUMaxStrength.GetID() );
-    m_TailCapSweepFlagButton.Update( fuselage_ptr->m_CapUMaxSweepFlag.GetID() );
-
-    UpdateCapControls( fuselage_ptr->m_CapUMaxOption(), m_TailCapLenSlider, m_TailCapOffsetSlider, m_TailCapStrengthSlider, m_TailCapSweepFlagButton );
+    m_NoseCapGUI.Update( fuselage_ptr, false );
+    m_TailCapGUI.Update( fuselage_ptr, true );
 
 
     //==== Skin & XSec Index Display ===//
@@ -200,17 +192,17 @@ bool FuselageScreen::Update()
         m_XSecZRotSlider.Update( xs->m_ZRotate.GetID() );
         m_XSecSpinSlider.Update( xs->m_Spin.GetID() );
 
-        if ( firstxs && ( fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_MONOTONIC || fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_LOOP ) )
+        if ( firstxs && ( fuselage_ptr->m_OrderPolicy() == FUSE_MONOTONIC || fuselage_ptr->m_OrderPolicy() == FUSE_LOOP ) )
         {
             m_XSecXSlider.Deactivate();
         }
 
-        if ( lastxs && fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_MONOTONIC )
+        if ( lastxs && fuselage_ptr->m_OrderPolicy() == FUSE_MONOTONIC )
         {
             m_XSecXSlider.Deactivate();
         }
 
-        if ( lastxs && fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_LOOP )
+        if ( lastxs && fuselage_ptr->m_OrderPolicy() == FUSE_LOOP )
         {
             m_XSecXSlider.Deactivate();
             m_XSecYSlider.Deactivate();
@@ -227,7 +219,7 @@ bool FuselageScreen::Update()
         {
             m_XSecTypeChoice.SetVal( xsc->GetType() );
 
-            if ( lastxs && fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_LOOP )
+            if ( lastxs && fuselage_ptr->m_OrderPolicy() == FUSE_LOOP )
             {
                 m_XSecTypeChoice.Deactivate();
                 m_ShowXSecButton.Deactivate();
@@ -240,7 +232,7 @@ bool FuselageScreen::Update()
                 m_ConvertCEDITButton.Activate();
             }
 
-            if ( lastxs && fuselage_ptr->m_OrderPolicy() == FuselageGeom::FUSE_LOOP )
+            if ( lastxs && fuselage_ptr->m_OrderPolicy() == FUSE_LOOP )
             {
                 DisplayGroup( nullptr );
             }
@@ -297,7 +289,7 @@ void FuselageScreen::GuiDeviceCallBack( GuiDevice* gui_device )
     }
     else if ( gui_device == &m_InsertXSec  )
     {
-        fuselage_ptr->InsertXSec( );
+        fuselage_ptr->InsertActiveXSec();
     }
     else if ( gui_device == &m_DesignPolicyChoice )
     {

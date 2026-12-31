@@ -52,10 +52,37 @@ public:
     virtual string GetParentContainer() const       { return m_ParentContainer; }
     virtual ParmContainer* GetParentContainerPtr() const;
 
+    // The container at the top of this one's chain of parents, or the first that is not listed: itself when it
+    // has none, or is not listed itself.
+    ParmContainer* GetTopContainer();
+
+    // The Parms of this container and of every container below it, but not below one that is not listed: its
+    // own first, then each child's in the order the children took it as parent.
+    void GetParmIDsUnder( vector< string > & parm_ids );
+
+    // Whether this container is listed under the containers above it.  One that is not -- a Custom Geom's cross
+    // section surface, which its script builds again on each update and which is never saved, so its Parms do
+    // not last to be linked to -- is the top of its own Parms.
+    void SetListedFlag( bool flag );
+    bool GetListedFlag() const                      { return m_ListedFlag; }
+
+    // Number the groups of this container's Parms, so that two of a kind held together are told apart.
+    virtual void SetGroupDisplaySuffix( int num );
+
+    // Put a prefix in front of the display group names of this container's Parms.
+    void SetGroupDisplayPrefix( const string & prefix );
+
     virtual void SetLateUpdateFlag( bool flag )     { m_LateUpdateFlag = flag; }
     virtual int GetLatestChangeCnt();
 
     virtual string GetID() const                    { return m_ID; }
+
+    // Whether reading a file or a copy decodes into this very object, or into one that replaces
+    // it, instead of making a new one, so an ID the read brings that this object already holds
+    // stays with it.  Set by the objects that outlive a model -- the Vehicle, its settings, the
+    // manager singletons -- and by VSPAERO's Cp slices.
+    void SetReadsIntoSelf( bool flag )              { m_ReadsIntoSelf = flag; }
+    bool GetReadsIntoSelf() const                   { return m_ReadsIntoSelf; }
 
     virtual void SetName( const string& name, bool removeslashes = true );
     virtual string GetName() const                  { return m_Name; }
@@ -73,22 +100,16 @@ public:
     virtual xmlNodePtr EncodeXml( xmlNodePtr & node );
     virtual xmlNodePtr DecodeXml( xmlNodePtr & node );
 
-    virtual string FindParm( const string& group_name, int parm_ind );
     virtual string FindParm( const string& parm_name, const string& group_name );
-    virtual string FindParm( int group_ind, int parm_ind );
     virtual string FindParm( const string& name );
 
-    // Rebuild the map that finds a Parm by group and name from the Parms held now.
-    virtual void UpdateGroupParmMap();
+    // Append the IDs of the containers this one lists at the top: its own and, for a container that keeps
+    // others at the top beside it -- the Vehicle its Geoms -- theirs after it.
+    virtual void AddTopContainerIDs( vector< string > & container_ids );
 
-    virtual void GetGroupNames( vector< string > & group_names );
-    virtual int GetGroupNames( const string &parm_id, vector< string > & group_names );
-    virtual int GetParmIDs( const string &parm_id, vector< string > & parm_ids );
-
-    virtual void AddLinkableContainers( vector< string > & linkable_container_vec );
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
-
-    virtual void SetParentContainer( const string & id )    { m_ParentContainer = id; }
+    // Name the container this one belongs to; ParmMgr keeps the inverse.
+    // One that would put this container below itself is refused, so a chain of parents always ends.
+    virtual void SetParentContainer( const string & id );
 
     virtual void CopyVals( ParmContainer *from );
 
@@ -139,6 +160,7 @@ public:
 protected:
 
     string m_ID;                                        // Unique ID
+    bool m_ReadsIntoSelf;
 
     string m_Name;
 
@@ -148,16 +170,12 @@ protected:
 
     string m_ParentContainer;
 
-    vector< string > m_GroupNames;                      // Linkable Group Names
-    unordered_map< string, vector< std::pair< string, string > > > m_GroupParmMap;     // Group names mapped to vectors of parms
-
     int m_ParmContainer_Type;                           // Enumerated type for setting collection attachments (geom, veh, link, etc.)
+
+    bool m_ListedFlag;
 
     //==== Methods ====//
     virtual string GenerateID();
-
-    virtual void LoadGroupParmVec( vector< string > & parm_vec );
-    virtual void LoadGroupParmVec( vector< string > & parm_vec, bool displaynames );
 
     // Take a new ID.  This moves the object in the registries that find it by ID, and tells
     // whatever this object contains that its container has a new name.  It does not tell
@@ -175,5 +193,8 @@ protected:
 
 };
 
+
+// Orders ( Parm ID, Parm name ) pairs by name.
+bool ParmNameCompare( const std::pair< string, string >& a, const std::pair< string, string >& b );
 
 #endif // !defined(VSP_PARMCONTRAINER__INCLUDED_)

@@ -69,11 +69,6 @@ void XSec::ChangeID( const string &newid )
     {
         xssurf->ChangeXSecID( oldid, newid );
     }
-
-    if ( m_XSCurve  )
-    {
-        m_XSCurve->SetParentContainer( newid );
-    }
 }
 
 void XSec::SetGroupDisplaySuffix( int num )
@@ -174,17 +169,9 @@ void XSec::SetXSecCurve( XSecCurve* xs_crv )
 
     m_XSCurve = xs_crv;
     m_XSCurve->SetParentContainer( m_ID );
-}
 
-//==== Look Though All Parms and Load Linkable Ones ===//
-void XSec::AddLinkableParms( vector< string > & parm_vec, const string & link_container_id )
-{
-    ParmContainer::AddLinkableParms( parm_vec, link_container_id );
-
-    if ( m_XSCurve  )
-    {
-        m_XSCurve->AddLinkableParms( parm_vec, link_container_id );
-    }
+    // The placed curve was made from the old one.
+    m_LateUpdateFlag = true;
 }
 
 
@@ -879,12 +866,13 @@ xmlNodePtr SkinXSec::DecodeXml( xmlNodePtr & node )
         if ( spine_root )
         {
             int nspine = XmlUtil::FindInt( spine_root, "NumSpines", 0 );
+            std::unordered_map< string, xmlNodePtr > spine_nodes = XmlUtil::GetNodeMap( spine_root );
 
             for ( int i = 0; i < nspine; i++ )
             {
                 char name[256];
                 snprintf( name, sizeof( name ), "SkinSpine_%d", i );
-                xmlNodePtr spine_node = XmlUtil::GetNode( spine_root, name, 0 );
+                xmlNodePtr spine_node = XmlUtil::FindNode( spine_nodes, name );
                 if ( spine_node )
                 {
                     // Not AddSpine: every value it would set is about to be overwritten by
@@ -911,19 +899,6 @@ xmlNodePtr SkinXSec::DecodeXml( xmlNodePtr & node )
     }
 
     return xsec_node;
-}
-
-void SkinXSec::AddLinkableParms( vector< string > & parm_vec, const string & link_container_id )
-{
-    XSec::AddLinkableParms( parm_vec, link_container_id );
-
-    for ( int i = 0; i < ( int )m_SpineVec.size(); i++ )
-    {
-        if ( m_SpineVec[i] )
-        {
-            m_SpineVec[i]->AddLinkableParms( parm_vec, link_container_id );
-        }
-    }
 }
 
 
@@ -1536,18 +1511,6 @@ void SkinSpine::ParmChanged( Parm* parm_ptr, int type )
     }
 }
 
-void SkinSpine::SetGroupDisplaySuffix( int num )
-{
-    for ( int i = 0; i < ( int )m_ParmVec.size(); i++ )
-    {
-        Parm* p = ParmMgr.FindParm( m_ParmVec[i] );
-        if ( p )
-        {
-            p->SetGroupDisplaySuffix( num );
-        }
-    }
-}
-
 void SkinSpine::SetGroupAlias( const string & alias )
 {
     for ( int i = 0; i < ( int )m_ParmVec.size(); i++ )
@@ -1958,23 +1921,6 @@ double SkinXSec::SuggestSpineW01()
     }
 
     return ( best - t0 ) / period;
-}
-
-// A ParmContainer's children hold their parent's ID, so changing it has to reach them.
-// XSec::ChangeID reparents the XSecCurve; the spines are children too, and leaving them
-// pointing at an ID that no longer exists would stop SkinSpine::ParmChanged finding the Geom
-// to dirty, after which a spine edit would no longer rebuild the surface.
-void SkinXSec::ChangeID( const string &newid )
-{
-    XSec::ChangeID( newid );
-
-    for ( int i = 0; i < ( int )m_SpineVec.size(); i++ )
-    {
-        if ( m_SpineVec[i] )
-        {
-            m_SpineVec[i]->SetParentContainer( newid );
-        }
-    }
 }
 
 // The position comes in on a [0, 1] basis, the way the rest of OpenVSP states U and W.  The
@@ -2996,6 +2942,17 @@ vector < double > SkinXSec::GetCurvatures( int side ) const
     return ret;
 }
 
+void SkinXSec::SetTanDerivatives( int side, double dxh, double drh, double dxw, double drw )
+{
+    double ah = atan2( drh, dxh ) * 180.0 / M_PI;
+    double aw = atan2( drw, dxw ) * 180.0 / M_PI;
+    double sh = sqrt( dxh * dxh + drh * drh );
+    double sw = sqrt( dxw * dxw + drw * drw );
+
+    SetTanAngles( side, ah, aw, ah, aw );
+    SetTanStrengths( side, sh, sw, sh, sw );
+}
+
 void SkinXSec::SetTanAngles( int side, double top, double right, double bottom, double left )
 {
     m_AllSymFlag = false;
@@ -3645,6 +3602,8 @@ StackXSec::StackXSec( XSecCurve *xsc ) : SkinXSec( xsc)
 
     m_VAlign.Init( "VAlign", m_GroupName, this, 0.0, -10.0, 10.0 );
     m_VAlign.SetDescript( "Vertical alignment of cross section" );
+    m_HAlign.Init( "HAlign", m_GroupName, this, 0.0, -10.0, 10.0 );
+    m_HAlign.SetDescript( "Horizontal alignment of cross section" );
 
     m_XDelta.Init( "XDelta", m_GroupName, this,  0.0, -1.0e12, 1.0e12 );
     m_XDelta.SetDescript( "X distance of cross section from prior cross section" );
@@ -3746,10 +3705,10 @@ void StackXSec::Update()
 
     VspCurve baseCurve = GetUntransformedCurve();
 
-    // This is really a Z translation for the Stack, but it is applied before the
-    // BasicTransformation is applied.  Consequently, it is a y transformation
+    // This is really a Y and Z translation for the Stack, but it is applied before the
+    // BasicTransformation is applied.  Consequently, it is an x and y transformation
     // (to the untransformed curve).
-    mat.translatef( 0, -m_VAlign() * 0.5 * m_XSCurve->GetHeight(), 0 );
+    mat.translatef( -m_HAlign() * 0.5 * m_XSCurve->GetWidth(), -m_VAlign() * 0.5 * m_XSCurve->GetHeight(), 0 );
 
     baseCurve.Transform( mat );
 
@@ -3847,6 +3806,7 @@ void StackXSec::CopyBasePos( XSec* xs )
         StackXSec* sxs = ( StackXSec* ) xs;
 
         m_VAlign = sxs->m_VAlign();
+        m_HAlign = sxs->m_HAlign();
 
         m_XDelta = sxs->m_XDelta();
         m_YDelta = sxs->m_YDelta();
@@ -3936,4 +3896,67 @@ double StackXSec::GetScale()
     }
 
     return scale;
+}
+
+//==================================================================================================//
+//==================================================================================================//
+//==================================================================================================//
+//==================================================================================================//
+//==== Constructor ====//
+BareXSec::BareXSec( XSecCurve *xsc ) : SkinXSec( xsc)
+{
+    m_Name = "BareXSec";
+    m_Type = vsp::XSEC_BARE;
+}
+
+//==== Update ====//
+void BareXSec::Update()
+{
+    m_LateUpdateFlag = false;
+
+    XSecSurf* xsecsurf = (XSecSurf*) GetParentContainerPtr();
+
+    // apply the needed transformation to get section into body orientation
+    Matrix4d mat;
+    xsecsurf->GetBasicTransformation( m_XSCurve->GetWidth(), mat );
+
+    VspCurve baseCurve = GetUntransformedCurve();
+
+    baseCurve.Transform( mat );
+
+    //==== Apply Transform ====//
+    m_TransformedCurve = baseCurve;
+
+    GetPlacement( m_Transform );
+    m_Transform.postMult( xsecsurf->GetGlobalXForm().data() );
+
+    m_TransformedCurve.Transform( m_Transform );
+}
+
+void BareXSec::GetPlacement( Matrix4d & placement )
+{
+    placement.loadIdentity();
+    placement.translatef( m_Loc.x(), m_Loc.y(), m_Loc.z() );
+}
+
+//==== Copy position from base class ====//
+void BareXSec::CopyBasePos( XSec* xs )
+{
+    BareXSec* bxs = dynamic_cast< BareXSec* > (xs );
+    if ( bxs )
+    {
+        m_Loc = bxs->m_Loc;
+    }
+}
+
+//==== Set XSec Location - Not Using Parms To Avoid Exposing Dependant Vars ====//
+void BareXSec::SetLoc( const vec3d & loc )
+{
+    m_Loc = loc;
+    m_LateUpdateFlag = true;
+}
+
+double BareXSec::GetScale()
+{
+    return 1.0;
 }

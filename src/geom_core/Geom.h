@@ -54,8 +54,22 @@ enum { BASE_GEOM_TYPE, XFORM_GEOM_TYPE, GEOM_GEOM_TYPE, POD_GEOM_TYPE, FUSELAGE_
        PT_CLOUD_GEOM_TYPE, PROP_GEOM_TYPE, HINGE_GEOM_TYPE, CONFORMAL_GEOM_TYPE,
        ELLIPSOID_GEOM_TYPE, BOR_GEOM_TYPE, WIRE_FRAME_GEOM_TYPE, HUMAN_GEOM_TYPE,
        ROUTING_GEOM_TYPE, AUXILIARY_GEOM_TYPE, GEAR_GEOM_TYPE, NGON_GEOM_TYPE,
-       COBRA_GEOM_TYPE, CLONE_GEOM_TYPE, CYLINDER_GEOM_TYPE, NUM_GEOM_TYPE
+       COBRA_GEOM_TYPE, CLONE_GEOM_TYPE,
+       MDC_BOD_GEOM_TYPE,
+       MDC_PROTUB_GEOM_TYPE,
+       MDC_INLET_GEOM_TYPE,
+       MDC_FIN_GEOM_TYPE,
+       CYLINDER_GEOM_TYPE,
+       NUM_GEOM_TYPE
      };
+
+// A Geom of surfaces that are each skinned through an XSecSurf, and so each have a surface type of their own:
+// a Custom component, or one built in C++ on XSecSurfGeom.
+inline bool IsXSecSurfGeomType( int geom_type )
+{
+    return geom_type == CUSTOM_GEOM_TYPE || geom_type == MDC_BOD_GEOM_TYPE || geom_type == MDC_PROTUB_GEOM_TYPE ||
+           geom_type == MDC_INLET_GEOM_TYPE || geom_type == MDC_FIN_GEOM_TYPE;
+}
 
 class GeomType
 {
@@ -90,6 +104,13 @@ public:
 
     GeomGuiDraw();
     virtual ~GeomGuiDraw();
+
+    // Name the Geom whose textures and colors these are, their parent container.
+    void SetOwnerID( const string & id )
+    {
+        m_TextureMgr.SetOwnerID( id );
+        m_ColorMgr.SetOwnerID( id );
+    }
 
     void SetDisplayType( int t )
     {
@@ -310,10 +331,16 @@ public:
     bool m_XFormDirty;
     bool m_UpdateXForm;
     bool m_SurfDirty;
+    // The surfaces are built but must be placed again by UpdatePostSurf.
+    bool m_PostSurfDirty;
+    // The surfaces changed, by either pass.
     bool m_UpdateSurf;
     bool m_TessDirty;
     bool m_UpdateTess;
     bool m_HighlightDirty;
+    // The markers change though the geometry does not.
+    bool m_MarkerDirty;
+    bool m_UpdateMarker;
     bool m_FeaDirty;
     bool m_GlobalScaleDirty;
 
@@ -566,6 +593,12 @@ public:
 
     virtual const VspSurf* GetMainSurfPtr( int indx ) const;
 
+    // The translation ShiftNoseToOrigin last gave the main surfaces.
+    vec3d GetNoseShift() const
+    {
+        return m_NoseShift;
+    }
+
     virtual const vector<VspSurf> * GetSurfVecPtr() const
     {
         return &m_SurfVec;
@@ -601,6 +634,9 @@ public:
     {
          degen_vec = m_MainDegenGeomPreviewVec;
     }
+
+    // The points of surface isurf, symmetric copies included, as the display type shows it.
+    virtual bool GetDisplayTessPnts( int isurf, vector< vec3d > & pnts );
 
     // Whether capping changed each main surface.  A Clone copies these with the capped surfaces.
     virtual void GetCapSuccessCopy( vector< bool > & umin_vec, vector< bool > & umax_vec ) const
@@ -713,6 +749,29 @@ public:
         return m_FeatureTessVec;
     }
 
+    // One matrix for each symmetric copy of the Geom, where GetTransMatVec has one for each surface.
+    // A Geom with no surface map, a Blank, has one per copy already.
+    vector < Matrix4d > GetCopyTransMatVec()
+    {
+        vector < int > symindexs;
+        GetSymmIndexs( 0, symindexs );
+        if ( symindexs.empty() )
+        {
+            return m_TransMatVec;
+        }
+
+        vector < Matrix4d > tmv;
+        tmv.reserve( symindexs.size() );
+        for ( int j = 0; j < ( int )symindexs.size(); j++ )
+        {
+            if ( symindexs[ j ] >= 0 && symindexs[ j ] < ( int )m_TransMatVec.size() )
+            {
+                tmv.push_back( m_TransMatVec[ symindexs[ j ] ] );
+            }
+        }
+        return tmv;
+    }
+
     //==== XSec Surfs ====//
     virtual int GetNumXSecSurfs() const
     {
@@ -761,6 +820,13 @@ public:
     virtual void UpdateTesselate( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess, bool degen, vector< vector< vec3d > > &pnts, vector< vector< vec3d > > &norms, vector< vector< vec3d > > &uw_pnts, const int & n_ref = 0 ) const;
 
     virtual void UpdateSplitTesselate( const VspSurf &surf, bool capUMinSuccess, bool capUMaxSuccess, vector< vector< vector< vec3d > > > &pnts, vector< vector< vector< vec3d > > > &norms ) const;
+
+    // Whether the tessellation takes each of an end cap's u patches as a section of its own, rather than the
+    // whole cap as one.
+    virtual bool TessCapPatches() const
+    {
+        return false;
+    }
 
     virtual vector< TMesh* > CreateTMeshVec( bool skipnegflipnormal, const int & n_ref = 0 ) const;
     vector< TMesh* > CreateTMeshVec( const vector<VspSurf> &surf_vec, bool skipnegflipnormal, const int & n_ref = 0 ) const;
@@ -824,12 +890,12 @@ public:
     virtual void WritePovRayTri( FILE* fid, const vec3d& v, const vec3d& n, bool comma = true );
     virtual void CreateGeomResults( Results* res );
 
-    virtual void AddLinkableParms( vector< string > & linkable_parm_vec, const string & link_container_id = string() );
     virtual void ChangeID( const string &id );
 
     //==== Sub Surface Management Methods ====//
     virtual void AddSubSurf( SubSurface* sub_surf )
     {
+        sub_surf->SetParentContainer( m_ID );
         m_SubSurfVec.push_back( sub_surf );
     }
     virtual SubSurface* AddSubSurf( int type, int surfindex );
@@ -980,8 +1046,13 @@ public:
     virtual BaseSimpleSource* CreateSimpleSource( int type );
     virtual void AddCfdMeshSource( BaseSource* source )
     {
+        source->SetParentContainer( m_ID );
         m_MainSourceVec.push_back( source );
+        ReSuffixSourceGroupNames();
     }
+
+    // Number each source's group by its place, as they are added and removed.
+    void ReSuffixSourceGroupNames();
     virtual vector< BaseSource* > GetCfdMeshMainSourceVec()
     {
         return m_MainSourceVec;
@@ -1014,20 +1085,47 @@ public:
     virtual bool HasWingTypeSurfs();
 
     //=== End Cap Parms ===//
-    IntParm m_CapUMinOption;
+    ListIntParm m_CapUMinOption;
     IntParm m_CapUMinTess;
-    IntParm m_CapUMaxOption;
+    ListIntParm m_CapUMaxOption;
 
     Parm m_CapUMinLength;
     Parm m_CapUMinOffset;
     Parm m_CapUMinStrength;
     BoolParm m_CapUMinSweepFlag;
+    BoolParm m_CapUMinRelFlag;
+    Parm m_CapUMinLengthDim;
+    Parm m_CapUMinOffsetDim;
+    Parm m_CapUMinRadius;
+    Parm m_CapUMinRadiusDim;
+    Parm m_CapUMinOgiveAngle;
+    Parm m_CapUMinPowerExp;
+    Parm m_CapUMinHaackC;
+    BoolParm m_CapUMinTruncFlag;
+    BoolParm m_CapUMinShearFlag;
+    BoolParm m_CapUMinScaledFlag;
 
     Parm m_CapUMaxLength;
     Parm m_CapUMaxOffset;
     Parm m_CapUMaxStrength;
     BoolParm m_CapUMaxSweepFlag;
+    BoolParm m_CapUMaxRelFlag;
+    Parm m_CapUMaxLengthDim;
+    Parm m_CapUMaxOffsetDim;
+    Parm m_CapUMaxRadius;
+    Parm m_CapUMaxRadiusDim;
+    Parm m_CapUMaxOgiveAngle;
+    Parm m_CapUMaxPowerExp;
+    Parm m_CapUMaxHaackC;
+    BoolParm m_CapUMaxTruncFlag;
+    BoolParm m_CapUMaxShearFlag;
+    BoolParm m_CapUMaxScaledFlag;
     bool m_CappingDone;
+
+    // Where the UMin cap's length and offset place its tip, or the middle of the end with no cap, on the
+    // first main surface; found before capping.
+    vec3d m_CapUMinTipPnt;
+    bool m_CapUMinTipFound;
 
     //==== Wake for CFD Mesh ====//
     BoolParm m_WakeActiveFlag;
@@ -1072,14 +1170,24 @@ protected:
     long long m_UpdateStamp;
 
     virtual void UpdateSurf() = 0;
-    // Cap the first ncap main surfaces (ncap < 0 means all of them).  Capping fewer than all is
-    // used by Geoms whose main surfaces are copies of one computed surface (e.g. prop blades),
-    // so only the single source surface needs capping before it is duplicated.
-    virtual void UpdateEndCaps( int ncap = -1 );
+    virtual void UpdateEndCaps();
+    void UpdateCapDims( const VspSurf &surf, bool umax );
+    static vector < int > CapTypes( bool body );
+    static bool ProfileCap( int capType );
+
+    // Translate the capped main surfaces so the chosen coordinates of the first one's nose tip are
+    // zero.  The tip is where the nose cap's length and offset place it, or with no cap the middle
+    // of the end.  Every main surface moves by the same amount, so their layout is kept.  An XSec
+    // Geom's XSecs stay where they are, so their drawing is moved by the same amount.
+    void ShiftNoseToOrigin( bool xflag, bool yflag, bool zflag );
+
     virtual void UpdateEngine()   {};
     virtual void UpdateFeatureLines();
     virtual void UpdateLCurve();
     virtual void UpdateFlags();
+    void CapSurf( VspSurf & surf, bool & umin_success, bool & umax_success, bool setdims );
+    void UpdateCapParms();
+    void UpdateSurfFlags( VspSurf & surf );
     virtual void UpdateSymmAttach( int num_main );
     virtual void UpdateSymmAttach();
     virtual void UpdateSurfVec();
@@ -1172,6 +1280,9 @@ protected:
     virtual void LoadMarkerDrawObjs( vector< DrawObj* > & draw_obj_vec );
 
     virtual void UpdatePreTess()   {};
+    // Moves the finished main surfaces.  It runs after every pass that builds them, whenever
+    // m_SurfDirty or m_PostSurfDirty is set, so it can run alone.
+    virtual void UpdatePostSurf()   {};
 
     virtual void UpdateMainTessVec();
     virtual void UpdateTessVec();
@@ -1239,6 +1350,9 @@ protected:
     vector< bool > m_CapUMinSuccess;
     vector< bool > m_CapUMaxSuccess;
 
+    // The translation ShiftNoseToOrigin gave the main surfaces.
+    vec3d m_NoseShift;
+
     enum { V2_NO_SYM = 0,
            V2_XY_SYM = 1,
            V2_XZ_SYM = 2,
@@ -1276,6 +1390,31 @@ public:
     virtual void OffsetXSecs( double off );
 
     virtual int ClearSkinning( const int & i_xs = -1 );
+
+    //==== Section Cut/Copy/Paste/Insert ====//
+    // Whole sections, from FirstEditableXSec() on.  Insert puts a section after index.
+    virtual void CutXSec( int index );
+    virtual void CopyXSec( int index );
+    virtual void PasteXSec( int index );
+    virtual void InsertXSec( int index, int type );
+
+    // The same on the section the GUI is editing.  Insert takes that section's curve type.
+    void CutActiveXSec();
+    void CopyActiveXSec();
+    void PasteActiveXSec();
+    void InsertActiveXSec();
+
+    // Copy or paste a section's curve alone, leaving the section's placement and skinning.
+    // Every section, a Wing's first included, has a curve.
+    void CopyXSecCurve( int index );
+    void PasteXSecCurve( int index );
+
+    // The first section that can be cut, copied, pasted or inserted after.
+    virtual int FirstEditableXSec()                 { return 0; }
+    // The last section a new one can be inserted after.
+    virtual int LastInsertAfterXSec()               { return m_XSecSurf.NumXSec() - 2; }
+    // The index of the section the GUI is editing.
+    virtual IntParm & ActiveSectParm()              { return m_ActiveXSec; }
 
     //==== User defined skinning spines ====//
     // A spine runs the length of the body, so its position and symmetry are the same on
@@ -1327,6 +1466,13 @@ public:
 
 protected:
 
+    // Fill the section just inserted at index from the one before it.
+    virtual void InitInsertedXSec( int index )      {}
+
+    // The section at index is new, holds a new curve or follows a new neighbor.  It is
+    // placed again on the next Update.
+    virtual void XSecChanged( int index );
+
     virtual void UpdateDrawObj();
     virtual void UpdateHighlightDrawObj();
 
@@ -1348,6 +1494,9 @@ protected:
                            vector< int > &stationmap );
 
     virtual void NormalizeFlaps();
+
+    // End cap types a Fuselage or Stack can take.
+    static vector < int > BodyCapTypes();
 
     XSecSurf m_XSecSurf;
     vector<DrawObj> m_XSecDrawObj_vec;

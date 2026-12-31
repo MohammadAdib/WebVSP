@@ -14,7 +14,6 @@ INCLUDE_DIRECTORIES(
     ${LIBIGL_INCLUDE_DIR}
     ${LIBXML2_INCLUDE_DIR}
     ${NANOFLANN_INCLUDE_DIR}
-    ${PINOCCHIO_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/geom_api
     ${ROBUST_INCLUDE_DIR}
     ${STB_INCLUDE_DIR}
@@ -27,8 +26,6 @@ INCLUDE_DIRECTORIES(
     ${XMLVSP_INCLUDE_DIR}
     ${GTE_INCLUDE_DIR}
    )
-
-MESSAGE( STATUS "PINOCCHIO_INCLUDE_DIR " ${PINOCCHIO_INCLUDE_DIR})
 
 ADD_LIBRARY(geom_core
 AdvLink.cpp
@@ -46,9 +43,14 @@ BORGeom.cpp
 ClippingMgr.cpp
 CloneGeom.cpp
 CobraGeom.cpp
+MdcBodGeom.cpp
+MdcProtubGeom.cpp
+MdcInletGeom.cpp
+MdcFinGeom.cpp
 ConformalGeom.cpp
 CustomGeom.cpp
 CylinderGeom.cpp
+XSecSurfGeom.cpp
 DegenGeom.cpp
 DesignVarMgr.cpp
 EllipsoidGeom.cpp
@@ -64,7 +66,9 @@ GeomEngine.cpp
 GridDensity.cpp
 GroupTransformations.cpp
 HingeGeom.cpp
+HumanBezier.cpp
 HumanGeom.cpp
+HumanTetRig.cpp
 IDMgr.cpp
 Link.cpp
 LinkMgr.cpp
@@ -88,6 +92,7 @@ ProjectionMgr.cpp
 PropGeom.cpp
 PtCloudGeom.cpp
 ResultsMgr.cpp
+ResultsPlotMgr.cpp
 RoutingGeom.cpp
 ScriptMgr.cpp
 SnapTo.cpp
@@ -132,11 +137,16 @@ BORGeom.h
 ClippingMgr.h
 CloneGeom.h
 CobraGeom.h
+MdcBodGeom.h
+MdcProtubGeom.h
+MdcInletGeom.h
+MdcFinGeom.h
 Color.h
 ColorMgr.h
 ConformalGeom.h
 CustomGeom.h
 CylinderGeom.h
+XSecSurfGeom.h
 DegenGeom.h
 DesignVarMgr.h
 EllipsoidGeom.h
@@ -153,7 +163,11 @@ GeomEngine.h
 GridDensity.h
 GroupTransformations.h
 HingeGeom.h
+HumanBezier.h
+HumanBezierData.h
 HumanGeom.h
+HumanTetRig.h
+HumanTetData.h
 IDMgr.h
 Light.h
 LightMgr.h
@@ -180,6 +194,7 @@ ProjectionMgr.h
 PropGeom.h
 PtCloudGeom.h
 ResultsMgr.h
+ResultsPlotMgr.h
 RoutingGeom.h
 ScriptMgr.h
 SnapTo.h

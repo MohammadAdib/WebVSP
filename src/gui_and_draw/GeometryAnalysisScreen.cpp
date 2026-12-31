@@ -59,6 +59,7 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
 
     m_GeometryAnalysisBrowser = m_BorderLayout.AddColResizeBrowser( out_col_widths, 4, 200 );
     m_GeometryAnalysisBrowser->Init( this, m_BorderLayout.GetGroup() );
+    m_GeometryAnalysisBrowser->type( FL_MULTI_BROWSER );
 
 
     m_BorderLayout.SetButtonWidth( m_BorderLayout.GetW() / 2 );
@@ -134,7 +135,7 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_GCaseLayout.ForceNewLine( 0 );
     m_GCaseLayout.AddYGap();
 
-    int optH = 10 * m_GCaseLayout.GetStdHeight() + m_GCaseLayout.GetDividerHeight();
+    int optH = 11 * m_GCaseLayout.GetStdHeight() + m_GCaseLayout.GetDividerHeight();
     m_GCaseLayout.AddSubGroupLayout( m_OptionsLayout, m_GCaseLayout.GetW(), optH );
     m_GCaseLayout.AddY( optH );
 
@@ -344,13 +345,6 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
 
     m_MotionOptionsLayout.SetInputWidth( 50 );
 
-    char theta[16];
-    int indx = 0;
-    indx += fl_utf8encode( 952, &theta[ indx ] ); // Greek character theta
-    theta[ indx ] = 'X';
-    theta[ indx + 1 ] = '+';
-    theta[ indx + 2 ] = 0;
-
     int tbw = 55;
     int thetabw = 30;
 
@@ -358,12 +352,9 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_MotionOptionsLayout.AddButton( m_SymmRotXToggle, "Symm" );
     m_MotionOptionsLayout.SetFitWidthFlag( true );
     m_MotionOptionsLayout.SetButtonWidth( thetabw );
-    m_MotionOptionsLayout.AddSlider( m_RotXpSlider, theta, 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
-    theta[ indx + 1 ] = '-';
-    m_MotionOptionsLayout.AddSlider( m_RotXnSlider, theta, 10, "%6.4f" );
+    m_MotionOptionsLayout.AddSlider( m_RotXpSlider, "$\\theta_X^+$", 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
+    m_MotionOptionsLayout.AddSlider( m_RotXnSlider, "$\\theta_X^-$", 10, "%6.4f" );
 
-    theta[ indx ] = 'Y';
-    theta[ indx + 1 ] = '+';
     m_MotionOptionsLayout.ForceNewLine();
     m_MotionOptionsLayout.SetFitWidthFlag( false );
     m_MotionOptionsLayout.SetButtonWidth( tbw );
@@ -371,12 +362,9 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_MotionOptionsLayout.AddButton( m_SymmRotYToggle, "Symm" );
     m_MotionOptionsLayout.SetFitWidthFlag( true );
     m_MotionOptionsLayout.SetButtonWidth( thetabw );
-    m_MotionOptionsLayout.AddSlider( m_RotYpSlider, theta, 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
-    theta[ indx + 1 ] = '-';
-    m_MotionOptionsLayout.AddSlider( m_RotYnSlider, theta, 10, "%6.4f" );
+    m_MotionOptionsLayout.AddSlider( m_RotYpSlider, "$\\theta_Y^+$", 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
+    m_MotionOptionsLayout.AddSlider( m_RotYnSlider, "$\\theta_Y^-$", 10, "%6.4f" );
 
-    theta[ indx ] = 'Z';
-    theta[ indx + 1 ] = '+';
     m_MotionOptionsLayout.ForceNewLine();
     m_MotionOptionsLayout.SetFitWidthFlag( false );
     m_MotionOptionsLayout.SetButtonWidth( tbw );
@@ -384,9 +372,8 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_MotionOptionsLayout.AddButton( m_SymmRotZToggle, "Symm" );
     m_MotionOptionsLayout.SetFitWidthFlag( true );
     m_MotionOptionsLayout.SetButtonWidth( thetabw );
-    m_MotionOptionsLayout.AddSlider( m_RotZpSlider, theta, 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
-    theta[ indx + 1 ] = '-';
-    m_MotionOptionsLayout.AddSlider( m_RotZnSlider, theta, 10, "%6.4f" );
+    m_MotionOptionsLayout.AddSlider( m_RotZpSlider, "$\\theta_Z^+$", 10, "%6.4f", m_MotionOptionsLayout.GetRemainX() * 0.5 );
+    m_MotionOptionsLayout.AddSlider( m_RotZnSlider, "$\\theta_Z^-$", 10, "%6.4f" );
 
     m_LookAtVisibilityOptionsLayout.AddSlider( m_AzimuthSlider, "Azimuth", 10, "%6.4f" );
     m_LookAtVisibilityOptionsLayout.AddSlider( m_ElevationSlider, "Elevation", 10, "%6.4f" );
@@ -397,6 +384,11 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
 
     m_CompGeomLayout.AddButton( m_CompGeomHalfMesh, "Half Mesh" );
     m_CompGeomLayout.AddButton( m_CompGeomSubsurfs, "Subsurfs" );
+    m_CompGeomLayout.AddYGap();
+
+    m_CompGeomLayout.AddDividerBox( "File Export" );
+    AddFileRow( m_CompGeomLayout, m_CompGeomTxtToggle, ".txt", m_CompGeomTxtOutput, m_CompGeomTxtSelect );
+    AddFileRow( m_CompGeomLayout, m_CompGeomCsvToggle, ".csv", m_CompGeomCsvOutput, m_CompGeomCsvSelect );
 
 
     m_PlanarSliceLayout.SetButtonWidth( m_PlanarSliceLayout.GetChoiceButtonWidth() );
@@ -425,6 +417,9 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_PlanarSliceLayout.AddButton( m_PlanarMeasureDuctButton, "Measure Duct" );
     m_PlanarSliceLayout.AddYGap();
 
+    m_PlanarSliceLayout.AddDividerBox( "File Export" );
+    AddFileRow( m_PlanarSliceLayout, m_SliceTxtToggle, ".txt", m_SliceTxtOutput, m_SliceTxtSelect );
+
     int halfw = ( m_ProjectionOptionsLayout.GetW() - 5 ) / 2;
 
     m_ProjectionOptionsLayout.AddSubGroupLayout( m_ProjectionSub1Layout, halfw, m_ProjectionOptionsLayout.GetRemainY() );
@@ -445,6 +440,10 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
 
     m_ProjectionSub1Layout.AddButton( m_TargetHullButton, "Primary Convex Hull" );
     m_ProjectionSub1Layout.AddButton( m_BoundaryHullButton, "Secondary Convex Hull" );
+
+    m_ProjectionSub1Layout.AddYGap();
+    m_ProjectionSub1Layout.AddDividerBox( "File Export" );
+    AddFileRow( m_ProjectionSub1Layout, m_ProjAreaCsvToggle, ".csv", m_ProjAreaCsvOutput, m_ProjAreaCsvSelect );
 
 
     m_ProjectionDirectionLayout.SetFitWidthFlag( true );
@@ -527,6 +526,9 @@ GeometryAnalysisScreen::GeometryAnalysisScreen( ScreenMgr* mgr ) : BasicScreen( 
     m_MassDirChoice.AddItem( "Z", vsp::Z_DIR );
     m_MassPropLayout.AddChoice( m_MassDirChoice, "Slice Direction" );
     m_MassPropLayout.AddYGap();
+
+    m_MassPropLayout.AddDividerBox( "File Export" );
+    AddFileRow( m_MassPropLayout, m_MassPropTxtToggle, ".txt", m_MassPropTxtOutput, m_MassPropTxtSelect );
 
 
 
@@ -655,6 +657,11 @@ bool GeometryAnalysisScreen::Update()
         m_CompGeomHalfMesh.Update( gcase->m_HalfMeshFlag.GetID() );
         m_CompGeomSubsurfs.Update( gcase->m_UseSubSurfFlag.GetID() );
 
+        m_CompGeomTxtToggle.Update( gcase->m_CompGeomTxtFileFlag.GetID() );
+        m_CompGeomTxtOutput.Update( gcase->GetFileName( vsp::COMP_GEOM_TXT_TYPE ) );
+        m_CompGeomCsvToggle.Update( gcase->m_CompGeomCsvFileFlag.GetID() );
+        m_CompGeomCsvOutput.Update( gcase->GetFileName( vsp::COMP_GEOM_CSV_TYPE ) );
+
         // Planar Slice
         m_PlanarDirChoice.Update( gcase->m_SliceDir.GetID() );
 
@@ -664,6 +671,9 @@ bool GeometryAnalysisScreen::Update()
 
         m_PlanarAutoButton.Update( gcase->m_AutoBoundsFlag.GetID() );
         m_PlanarMeasureDuctButton.Update( gcase->m_PlanarMeasureDuct.GetID() );
+
+        m_SliceTxtToggle.Update( gcase->m_SliceTxtFileFlag.GetID() );
+        m_SliceTxtOutput.Update( gcase->GetFileName( vsp::SLICE_TXT_TYPE ) );
 
         // Projected Area
         m_BoundaryEnableButton.Update( gcase->m_BoundaryEnableFlag.GetID() );
@@ -680,6 +690,9 @@ bool GeometryAnalysisScreen::Update()
         m_DiskSegmentBreakdownButton.Update( gcase->m_DiskSegmentBreakdownFlag.GetID() );
 
         m_TargetHullButton.Update( gcase->m_TargetHullFlag.GetID() );
+
+        m_ProjAreaCsvToggle.Update( gcase->m_ProjAreaCsvFileFlag.GetID() );
+        m_ProjAreaCsvOutput.Update( gcase->GetFileName( vsp::PROJ_AREA_CSV_TYPE ) );
 
 
         if ( gcase->m_GeometryAnalysisType() == vsp::PROJ_AREA &&
@@ -722,6 +735,9 @@ bool GeometryAnalysisScreen::Update()
         // Mass Prop
         m_MassNumSlicesSlider.Update( gcase->m_NumSlices.GetID() );
         m_MassDirChoice.Update( gcase->m_SliceDir.GetID() );
+
+        m_MassPropTxtToggle.Update( gcase->m_MassPropTxtFileFlag.GetID() );
+        m_MassPropTxtOutput.Update( gcase->GetFileName( vsp::MASS_PROP_TXT_TYPE ) );
 
 
         // Handle single geom that require special types.
@@ -1088,14 +1104,38 @@ void GeometryAnalysisScreen::UpdateGeometryAnalysisBrowser()
         snprintf( str, sizeof( str ),  "%s:%s:%s:%f: \n", gcases[i]->GetName().c_str(), gcases[i]->GetPrimaryName().c_str(), secondary.c_str(), gcases[i]->m_LastResultValue() );
         m_GeometryAnalysisBrowser->add( str );
     }
+    //==== Sync selection with active analysis, which may be changed outside this browser ====//
     int active_indx = GeometryAnalysisMgr.GetGeometryAnalysisIndex( GeometryAnalysisMgr.GetActiveGeometryAnalysisID() );
     if ( active_indx >= 0 && active_indx < (int)gcases.size() )
     {
-        m_GeometryAnalysisBrowser->select( active_indx + 2 );
+        if ( m_GeometryAnalysisSelVec.size() != 1 || m_GeometryAnalysisSelVec[0] != active_indx )
+        {
+            m_GeometryAnalysisSelVec.clear();
+            m_GeometryAnalysisSelVec.push_back( active_indx );
+        }
+    }
+    else if ( m_GeometryAnalysisSelVec.size() == 1 )
+    {
+        m_GeometryAnalysisSelVec.clear();
+    }
+
+    //==== Repopulate browser with existing selection ====//
+    for ( int i = 0; i < ( int )m_GeometryAnalysisSelVec.size(); i++ )
+    {
+        if ( m_GeometryAnalysisSelVec[i] >= 0 && m_GeometryAnalysisSelVec[i] < (int)gcases.size() )
+        {
+            // offset by +2 to convert to browser indexing past header row
+            m_GeometryAnalysisBrowser->select( m_GeometryAnalysisSelVec[i] + 2 );
+        }
     }
 
     m_GeometryAnalysisBrowser->vposition( scroll_pos );
     m_GeometryAnalysisBrowser->hposition( h_pos );
+    //==== Scroll to selected item if only one is selected ====//
+    if ( m_GeometryAnalysisSelVec.size() == 1 )
+    {
+        m_GeometryAnalysisBrowser->ScrollToLine( m_GeometryAnalysisSelVec[0] + 2 );
+    }
 }
 
 void GeometryAnalysisScreen::UpdateWindowSubSurfBrowser()
@@ -1248,6 +1288,48 @@ void GeometryAnalysisScreen::OptionsDisplayGroup( GroupLayout* group )
     }
 }
 
+// A row of a file flag, the file name, and a button to choose the file.
+void GeometryAnalysisScreen::AddFileRow( GroupLayout &layout, ToggleButton &toggle, const char* label, StringOutput &output, TriggerButton &select )
+{
+    int bw = layout.GetButtonWidth();
+    int togglew = 50;
+    int selw = 25;
+
+    layout.SetSameLineFlag( true );
+
+    layout.SetFitWidthFlag( false );
+    layout.SetButtonWidth( togglew );
+    layout.AddButton( toggle, label );
+
+    layout.SetFitWidthFlag( true );
+    layout.SetButtonWidth( 0 );
+    layout.AddOutput( output, "", togglew + selw );
+
+    layout.SetFitWidthFlag( false );
+    layout.SetButtonWidth( selw );
+    layout.AddButton( select, "..." );
+
+    layout.ForceNewLine();
+    layout.SetSameLineFlag( false );
+    layout.SetFitWidthFlag( true );
+    layout.SetButtonWidth( bw );
+}
+
+void GeometryAnalysisScreen::SelectFile( int file_type, const char* title, const char* filter )
+{
+    GeometryAnalysisCase* gcase = GeometryAnalysisMgr.GetGeometryAnalysis( GeometryAnalysisMgr.GetActiveGeometryAnalysisID() );
+    if ( gcase )
+    {
+        string fname = m_ScreenMgr->FileChooser( title, filter, vsp::SAVE );
+
+        // A cancelled chooser keeps the name.
+        if ( fname.compare( "" ) != 0 && fname.compare( "/" ) != 0 )
+        {
+            gcase->SetFileName( file_type, fname );
+        }
+    }
+}
+
 void GeometryAnalysisScreen::LoadDrawObjs( vector< DrawObj* > & draw_obj_vec )
 {
     GeometryAnalysisCase* gcase = GeometryAnalysisMgr.GetGeometryAnalysis( GeometryAnalysisMgr.GetActiveGeometryAnalysisID() );
@@ -1301,7 +1383,7 @@ void GeometryAnalysisScreen::Show()
 //==== Hide Screen ====//
 void GeometryAnalysisScreen::Hide()
 {
-    m_FLTK_Window->hide();
+    VspScreen::Hide();
     m_ScreenMgr->SetUpdateFlag( true );
 }
 
@@ -1325,11 +1407,28 @@ void GeometryAnalysisScreen::CallBack( Fl_Widget *w )
             }
         }
 
-        // Select new geom analysis case
-        int sel = m_GeometryAnalysisBrowser->value();
+        // Select new geom analysis case(s)
+        m_GeometryAnalysisBrowser->GetSelected( m_GeometryAnalysisSelVec );
+        for ( int i = ( int )m_GeometryAnalysisSelVec.size() - 1; i >= 0; i-- )
+        {
+            if ( m_GeometryAnalysisSelVec[i] > 0 )
+            {
+                // offset by -1 to skip header row
+                m_GeometryAnalysisSelVec[i]--;
+            }
+            else
+            {
+                // erase index if <= 0 as this is at or below header row
+                m_GeometryAnalysisSelVec.erase( m_GeometryAnalysisSelVec.begin() + i );
+            }
+        }
 
-        // Map the clicked browser line to a case and record it as the active case.
-        GeometryAnalysisCase* selcase = GeometryAnalysisMgr.GetGeometryAnalysis( sel - 2 );
+        // Map a single selected browser line to a case and record it as the active case.
+        GeometryAnalysisCase* selcase = nullptr;
+        if ( m_GeometryAnalysisSelVec.size() == 1 )
+        {
+            selcase = GeometryAnalysisMgr.GetGeometryAnalysis( m_GeometryAnalysisSelVec[0] );
+        }
         if ( selcase )
         {
             GeometryAnalysisMgr.SetActiveGeometryAnalysisID( selcase->GetID() );
@@ -1419,28 +1518,33 @@ void GeometryAnalysisScreen::GuiDeviceCallBack( GuiDevice* gui_device )
     }
     else if ( gui_device == &m_DelGeometryAnalysis )
     {
-        int del_indx = GeometryAnalysisMgr.GetGeometryAnalysisIndex( GeometryAnalysisMgr.GetActiveGeometryAnalysisID() );
-        GeometryAnalysisMgr.DeleteGeometryAnalysis( del_indx );
+        if ( !m_GeometryAnalysisSelVec.empty() )
+        {
+            // delete in descending index order so remaining selected indices stay valid
+            for ( int i = ( int )m_GeometryAnalysisSelVec.size() - 1; i >= 0; i-- )
+            {
+                GeometryAnalysisMgr.DeleteGeometryAnalysis( m_GeometryAnalysisSelVec[i] );
+            }
 
-        // Reselect the case that shifted into the deleted slot, clamped to the last.
-        int nleft = (int)GeometryAnalysisMgr.GetAllGeometryAnalyses().size();
-        if ( del_indx > nleft - 1 )
-        {
-            del_indx = nleft - 1;
-        }
-        GeometryAnalysisCase* newsel = GeometryAnalysisMgr.GetGeometryAnalysis( del_indx );
-        if ( newsel )
-        {
-            GeometryAnalysisMgr.SetActiveGeometryAnalysisID( newsel->GetID() );
-        }
-        else
-        {
-            GeometryAnalysisMgr.SetActiveGeometryAnalysisID( "" );
+            // Reselect the case that shifted into the first deleted slot, clamped to the last.
+            int index = min( m_GeometryAnalysisSelVec[0], (int)GeometryAnalysisMgr.GetAllGeometryAnalyses().size() - 1 );
+            GeometryAnalysisCase* newsel = GeometryAnalysisMgr.GetGeometryAnalysis( index );
+            m_GeometryAnalysisSelVec.clear();
+            if ( newsel )
+            {
+                GeometryAnalysisMgr.SetActiveGeometryAnalysisID( newsel->GetID() );
+                m_GeometryAnalysisSelVec.push_back( index );
+            }
+            else
+            {
+                GeometryAnalysisMgr.SetActiveGeometryAnalysisID( "" );
+            }
         }
     }
     else if ( gui_device == &m_DelAllGeometryAnalyses )
     {
         GeometryAnalysisMgr.DeleteAllGeometryAnalyses();
+        m_GeometryAnalysisSelVec.clear();
     }
     else if ( gui_device == & m_GANameInput )
     {
@@ -1599,6 +1703,26 @@ void GeometryAnalysisScreen::GuiDeviceCallBack( GuiDevice* gui_device )
                 }
             }
         }
+    }
+    else if ( gui_device == &m_CompGeomTxtSelect )
+    {
+        SelectFile( vsp::COMP_GEOM_TXT_TYPE, "Select CompGeom output file.", "*.txt" );
+    }
+    else if ( gui_device == &m_CompGeomCsvSelect )
+    {
+        SelectFile( vsp::COMP_GEOM_CSV_TYPE, "Select CompGeom output file.", "*.csv" );
+    }
+    else if ( gui_device == &m_SliceTxtSelect )
+    {
+        SelectFile( vsp::SLICE_TXT_TYPE, "Select Planar Slice output file.", "*.txt" );
+    }
+    else if ( gui_device == &m_ProjAreaCsvSelect )
+    {
+        SelectFile( vsp::PROJ_AREA_CSV_TYPE, "Select Projected Area output file.", "*.csv" );
+    }
+    else if ( gui_device == &m_MassPropTxtSelect )
+    {
+        SelectFile( vsp::MASS_PROP_TXT_TYPE, "Select Mass Properties output file.", "*.txt" );
     }
     else if ( gui_device == &m_MakeMeshGeom )
     {
