@@ -11,7 +11,7 @@
 
 **This is the `legacy` branch: WebVSP on OpenVSP 3.43.3. Open it: https://mohammadadib.github.io/WebVSP/legacy/**
 
-The current version, on OpenVSP 3.55, is the `main` branch: https://mohammadadib.github.io/WebVSP/
+The current version, on OpenVSP 3.57.1, is the `main` branch: https://mohammadadib.github.io/WebVSP/ (*Help › OpenVSP …* switches between the two). It is also a [desktop app](https://github.com/MohammadAdib/WebVSP#install) with both inside.
 
 Nothing to install. OpenVSP and all of its functionality, compiled to WebAssembly, runs in the browser tab on any device that can access the webpage!
 
@@ -62,6 +62,6 @@ To build desktop OpenVSP itself, see the
 ## Source and license
 
 This branch is WebVSP on OpenVSP 3.43.3 ([CHANGELOG.md](CHANGELOG.md) is OpenVSP's history);
-`main` is WebVSP on OpenVSP 3.55.0.
+`main` is WebVSP on OpenVSP 3.57.1.
 Everything outside `web/` is OpenVSP, with small changes for the web app. OpenVSP is available
 under the NASA Open Source Agreement (NOSA) version 1.3; see [LICENSE](LICENSE).

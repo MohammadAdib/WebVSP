@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { revive } from './desktop'
 import { fileNote } from './fileNote'
 import { openDb } from './idb'
 
@@ -9,6 +10,7 @@ import { openDb } from './idb'
  * Chrome and Edge keep each file's handle: a recent file is read from the disk again (as it is
  * now), and File > Save goes back to it. After a reload the browser asks once to allow it.
  * Browsers without file handles keep the file's contents instead, as last opened or saved here.
+ * The desktop app keeps each file's path (desktop.ts), and never needs to ask.
  */
 export const RECENT_MAX = 10
 
@@ -35,7 +37,8 @@ let queue: Promise<unknown> = (async () => {
       req.onerror = () => reject(req.error)
     })
     db.close()
-    if (Array.isArray(list)) useRecent.setState({ list: (list as RecentFile[]).slice(0, RECENT_MAX) })
+    // The desktop app's files (desktop.ts) come back as plain objects.
+    if (Array.isArray(list)) useRecent.setState({ list: (list as RecentFile[]).slice(0, RECENT_MAX).map((r) => ({ ...r, handle: revive(r.handle) })) })
   } catch (err) {
     console.warn('WebVSP: no recent files from earlier visits', err)
   }

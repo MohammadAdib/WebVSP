@@ -6,8 +6,8 @@
  *   - a fast loop collects their results, model-change events and the mirrored GUI's output,
  *     and hands the events to the page (wasmConnect);
  *   - GUI input and dialog answers go straight to the mirror.
- * File choosers in the GUI use the browser's file pickers; files live in the module's
- * in-memory file system (see answerFileDialog below).
+ * File choosers in the GUI use the browser's file pickers (the computer's own in the desktop app,
+ * desktop.ts); files live in the module's in-memory file system (see answerFileDialog below).
  *
  * OpenVSP runs on its own thread, which needs a cross-origin isolated page (SharedArrayBuffer);
  * main.tsx arranges that before the app starts.
@@ -15,6 +15,7 @@
 import type { SocketMessage } from './client'
 import type { MDialog } from '../mirror/types'
 import { useViewer } from '../viewer/store'
+import { beside, desktop, diskFile, diskPath, folderOf, pickPaths } from './desktop'
 import { fileNote } from './fileNote'
 import { addRecent, updateRecent } from './recentFiles'
 import { offerResults } from './solverResults'
@@ -315,7 +316,14 @@ async function answerFileDialog(vsp: VspModule, d: MDialog) {
     const w = window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }
     let handle: FileSystemFileHandle | null = null
     let name = suggested
-    if (w.showSaveFilePicker) {
+    if (desktop) {
+      // Starting in the model's folder, if it has one.
+      const model = modelDiskPath()
+      const [path] = await pickPaths('save', { near: model ? beside(model, suggested) : suggested, exts }).catch(() => [])
+      if (!path) return answer('')
+      handle = diskFile(path)
+      name = handle.name
+    } else if (w.showSaveFilePicker) {
       try {
         handle = await w.showSaveFilePicker({ id: 'webvsp', suggestedName: suggested, types })
       } catch {
@@ -339,6 +347,11 @@ interface Picked {
   arrayBuffer: () => Promise<ArrayBuffer>
 }
 
+/** The model's file on the computer (desktop app), if it has one. */
+function modelDiskPath() {
+  return diskPath(linked.get(modelPath)?.handle)
+}
+
 function pickFiles(exts: string[], types: unknown): Promise<Picked[]> {
   const picked = (file: File, handle: FileSystemFileHandle | null): Picked => ({
     file,
@@ -346,6 +359,18 @@ function pickFiles(exts: string[], types: unknown): Promise<Picked[]> {
     handle,
     arrayBuffer: () => file.arrayBuffer(),
   })
+  if (desktop) {
+    const model = modelDiskPath()
+    return pickPaths('open', { near: model ? folderOf(model) : '', exts })
+      .then((paths) => Promise.all(paths.map(async (p) => {
+        const handle = diskFile(p)
+        return picked(await handle.getFile(), handle)
+      })))
+      .catch((err) => {
+        fileNote(`Couldn't open the file: ${err instanceof Error ? err.message : err}`, { failed: true })
+        return []
+      })
+  }
   const w = window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }
   if (w.showOpenFilePicker) {
     return w
@@ -410,6 +435,13 @@ async function deliver(f: LinkedFile, bytes: Uint8Array<ArrayBuffer>) {
       fileNote('Saved', { file: f.name })
       return
     } catch (err) {
+      // The desktop app writes files itself: one it couldn't write (read-only, say) is said so,
+      // and File > Save As can put it elsewhere.
+      if (diskPath(f.handle)) {
+        console.warn(`WebVSP: couldn't save ${f.name}`, err)
+        fileNote(`Couldn't save ${f.name}: ${err instanceof Error ? err.message : err}`, { failed: true })
+        return
+      }
       // Not allowed to write to it (the user declined): hand it over as a download instead.
       console.warn(`WebVSP: couldn't save to ${f.name}; downloading it instead`, err)
     }

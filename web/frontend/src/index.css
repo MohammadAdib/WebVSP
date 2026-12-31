@@ -98,6 +98,17 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   color: var(--fg-3); transition: color 120ms, background 120ms, filter 120ms;
 }
 .topbar .repo-link:hover { color: #fff; background: var(--bg-4); filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.35)); }
+/* The desktop app (web/desktop): the top bar is the window's title bar. It moves the window, and
+   leaves room for the system's own buttons (the window controls overlay's area: at the right on
+   Windows and Linux, at the left on macOS). What's on it, or over it, is still clicked. */
+html.desktop .topbar {
+  -webkit-app-region: drag; app-region: drag;
+  padding-left: calc(env(titlebar-area-x, 0px) + 6px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px);
+}
+html.desktop :is(.m-menubar, .topbar button, .topbar a, .topbar .err, .m-float, .modal-backdrop, .results-toast, .results-viewer, .keys-popup) {
+  -webkit-app-region: no-drag; app-region: no-drag;
+}
 
 /* The model's file name, bottom-left over the 3D view. */
 .viewer-file {
@@ -265,6 +276,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .results-toast-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .results-toast-buttons .primary { background: #3d5f86; border-color: #4d72a0; color: #fff; }
 .results-toast-buttons .primary:hover { background: #4d72a0; }
+/* The desktop app's updates (DesktopApp.tsx), under the top bar */
+.update-toast { top: 44px; bottom: auto; }
 
 /* VSPAERO's run time, at the right of its window's title bar */
 .solver-timer {
@@ -298,6 +311,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .prompt-list { margin-top: 6px; color: var(--fg-2); font-size: 12px; max-height: 120px; overflow: auto; }
 .modal-foot button.danger { background: #8f3b3b; border-color: #a64848; color: #fff; }
 .modal-foot button.danger:hover { background: #a64848; }
+.modal-foot button.primary { background: #3d5f86; border-color: #4d72a0; color: #fff; }
+.modal-foot button.primary:hover { background: #4d72a0; }
 .modal-head { padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
 .modal-foot { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); align-items: center; }
 

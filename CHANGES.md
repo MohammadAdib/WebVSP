@@ -7,7 +7,9 @@ Everything WebVSP changes or adds on top of **OpenVSP 3.43.3** (commit `2dd44120
 ## The legacy branch
 
 - Live at `/legacy`, built and deployed by `main`'s Pages workflow (this branch's `legacy.yml`
-  only asks it to run).
+  only asks it to run), and in `main`'s desktop app beside `main`'s site. Its page is `main`'s: Help's
+  last items switch between the two OpenVSPs, and in the desktop app it has the app's title bar,
+  files by their paths, `.vsp3` files opened from the computer and the update prompt.
 - What 3.43 doesn't have isn't here either: NGon meshes (VSPAERO's geometry is not left in
   the model), and the screens and prompts 3.55 added.
 - Three API functions from 3.55 that the engine reads the model with, backported:

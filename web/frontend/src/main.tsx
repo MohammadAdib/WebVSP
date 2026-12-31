@@ -3,9 +3,13 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 
+// In the desktop app (web/desktop) the top bar is the window's title bar (index.css, html.desktop).
+const bridge = (window as unknown as { desktop?: { platform: string } }).desktop
+if (bridge) document.documentElement.classList.add('desktop', `desktop-${bridge.platform}`)
+
 /**
  * OpenVSP runs on its own thread in this tab, which needs a cross-origin isolated page. Where the server doesn't send the headers (e.g. GitHub Pages), a service worker adds
- * them (public/coi-sw.js); the page reloads once it is in control.
+ * them (public/coi-sw.js); the page reloads once it is in control. The desktop app sends them itself.
  */
 async function isolate(): Promise<boolean> {
   if (window.crossOriginIsolated) return true

@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { desktop } from '../api/desktop'
 import { fileNote } from '../api/fileNote'
 import { setLaunchOpener } from '../api/launchFiles'
 import { clearRecent, readRecent, useRecent, type RecentFile } from '../api/recentFiles'
 import { setSolverRunning, useSolverRun } from '../api/solverRun'
 import { queueOpen } from '../api/wasmEngine'
+import { checkForUpdates } from '../DesktopApp'
+import { switchSite, useSites, type Site } from '../sites'
 import { useStore, type ViewName } from '../store'
 import { KEY, MENU, labelText, shortcutOf, shortcutText } from './fltk'
 import { sendMirror, useMirror } from './store'
@@ -210,7 +213,7 @@ interface MenuNode {
   action?: () => void
 }
 
-function buildMenu(bar: MWidget | undefined, recent: RecentFile[], blenderMouse: boolean): MenuNode[] {
+function buildMenu(bar: MWidget | undefined, recent: RecentFile[], blenderMouse: boolean, sites: Site[]): MenuNode[] {
   const items = (bar?.items ?? []) as MenuItem[]
   const root: MenuNode[] = []
   const stack: MenuNode[][] = [root]
@@ -243,6 +246,21 @@ function buildMenu(bar: MWidget | undefined, recent: RecentFile[], blenderMouse:
       children: [],
       action: () => useStore.getState().toggleBlenderMouse(),
     })
+  }
+  // Help: which OpenVSP, always (sites.ts: the other one is WebVSP's other site), and in the
+  // desktop app, Check for Updates.
+  const help = root.find((n) => labelText(n.item.label) === 'Help')
+  if (help) {
+    const last = help.children[help.children.length - 1]
+    if (last) last.item = { ...last.item, flags: last.item.flags | MENU.DIVIDER }
+    sites.forEach((s, k) =>
+      help.children.push({
+        item: { i: -20 - k, d: 0, label: s.label, flags: MENU.RADIO | (s.current ? MENU.VALUE : 0) | (desktop && k === sites.length - 1 ? MENU.DIVIDER : 0), sc: 0 },
+        children: [],
+        action: () => void switchSite(s),
+      }),
+    )
+    if (desktop) help.children.push({ item: { i: -30, d: 0, label: 'Check for Updates...', flags: 0, sc: 0 }, children: [], action: () => void checkForUpdates() })
   }
   return root
 }
@@ -356,7 +374,8 @@ export function MirrorMenuBar() {
   const ref = useRef<HTMLDivElement>(null)
   const recent = useRecent((s) => s.list)
   const blenderMouse = useStore((s) => s.blenderMouse)
-  const tree = useMemo(() => buildMenu(bar, recent, blenderMouse), [bar, recent, blenderMouse])
+  const sites = useSites((s) => s.list)
+  const tree = useMemo(() => buildMenu(bar, recent, blenderMouse, sites), [bar, recent, blenderMouse, sites])
 
   // A .vsp3 the computer opened WebVSP with: through File > Open, now that the menu is here.
   useEffect(() => {

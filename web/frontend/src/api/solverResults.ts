@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { diskPath, writeBeside } from './desktop'
 import { openDb } from './idb'
 
 /**
@@ -10,7 +11,8 @@ import { openDb } from './idb'
  * model is); later runs of that model save there by themselves. The folder is remembered across
  * visits (IndexedDB, paired with the model's file); after a reload the browser usually wants a
  * click to allow writing to it again, so the first run asks once more, without the picker.
- * Browsers without folder access download the files instead.
+ * Browsers without folder access download the files instead. The desktop app knows the model's
+ * folder (desktop.ts), so it saves them there without asking.
  */
 
 export interface ResultFile {
@@ -55,6 +57,9 @@ function note(text: string, failed = false) {
 /** A finished run's results: saved at once where this model's went before, otherwise asked about. */
 export async function offerResults(offer: ResultsOffer) {
   if (!offer.files.length) return
+  // The desktop app knows the model's folder: they go there, as the desktop OpenVSP leaves them.
+  const model = diskPath(offer.modelHandle)
+  if (model) return writeBesideModel(model, offer)
   const dir = folders.get(offer.modelPath) ?? (await rememberedFolder(offer.modelHandle))
   if (dir) folders.set(offer.modelPath, dir)
   if (dir && (await permission(dir)) === 'granted') return writeAll(dir, offer)
@@ -186,6 +191,16 @@ async function writeAll(dir: DirHandle, offer: ResultsOffer) {
     console.warn('WebVSP: saving the VSPAERO results failed', err)
     folders.delete(offer.modelPath)
     note(`Couldn't save the VSPAERO results in ${dir.name}`, true)
+  }
+}
+
+async function writeBesideModel(model: string, offer: ResultsOffer) {
+  try {
+    for (const f of offer.files) await writeBeside(model, f.name, f.data)
+    note(`Saved ${offer.files.length} VSPAERO result files next to ${offer.modelName}`)
+  } catch (err) {
+    console.warn('WebVSP: saving the VSPAERO results failed', err)
+    note(`Couldn't save the VSPAERO results next to ${offer.modelName}: ${err instanceof Error ? err.message : err}`, true)
   }
 }
 

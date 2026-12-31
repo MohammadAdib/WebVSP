@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { connectEvents } from './api/client'
+import { desktop } from './api/desktop'
 import { FAILED_NOTE_MS, NOTE_MS, useFileNote } from './api/fileNote'
 import type { ServerEvent } from './api/types'
+import { ConfirmHost } from './Confirm'
+import { DesktopApp } from './DesktopApp'
 import { useBlenderKeys } from './mirror/blenderKeys'
 import { DeleteConfirm } from './mirror/DeleteConfirm'
 import { DialogHost } from './mirror/Dialogs'
@@ -142,7 +145,8 @@ export default function App() {
 
   return (
     <div className="app">
-      {/* data-ready: OpenVSP has started (tests wait for it) */}
+      {/* data-ready: OpenVSP has started (tests wait for it). In the desktop app, also the
+          window's title bar (index.css, html.desktop). */}
       <div className="topbar" data-ready={connected ? '1' : '0'}>
         <MirrorMenuBar />
         <WasmToolbar />
@@ -164,7 +168,9 @@ export default function App() {
       </div>
       <DialogHost />
       <DeleteConfirm />
+      <ConfirmHost />
       <ResultsSaveToast />
+      {desktop && <DesktopApp />}
     </div>
   )
 }
