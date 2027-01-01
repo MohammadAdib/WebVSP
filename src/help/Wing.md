@@ -108,10 +108,11 @@ The buttons on the Sect tab act on whole sections, planform and airfoil together
   Twist.
 - *Copy* and *Paste* copy a whole section, planform, dihedral, twist and airfoil, onto another section.  The chords
   it shares with its neighbors then follow the pasted section.
-- *Insert* adds a section outboard of the current one and pastes the copied section into it, unlike the Fuselage and
-  Stack, whose Insert copies the current section.  With nothing copied, the new section has span 1, both chords 1 and
-  no sweep, and the chords its neighbors share with it become 1 too.  On the tip section, Insert adds the new
-  section beyond the tip.
+- *Insert* adds a section outboard of the current one without changing the sections already there.  The new section
+  is the copied section, or with nothing copied a copy of the current one (with relative dihedral or twist, none of
+  its own), fitted to its neighbors: its root chord is the current section's tip chord and its tip chord the next
+  section's root chord, so between two sections it has the chord they share.  On the tip section, Insert adds the new
+  section beyond the tip, and its tip chord follows its taper.
 - *Cut* removes the section and keeps it for pasting.  The sections outboard of it move in by its span, and the
   section inboard of it takes the next one's root chord as its tip chord.  A wing keeps at least one section.
 

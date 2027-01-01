@@ -10,6 +10,7 @@
 #include "WingGeom.h"
 #include "ParmMgr.h"
 #include "Vehicle.h"
+#include "VehicleMgr.h"
 #include "StlHelper.h"
 #include "Cluster.h"
 
@@ -1673,10 +1674,48 @@ void WingGeom::SplitWingSect( int index  )
 
 }
 
-//==== A New Section Is What Was Copied ====//
+//==== A New Section Continues The Wing: The Sections Already There Keep Their Shape ====//
+// It is the copied wing section, or with none the section before it (continuing it: no further relative dihedral or
+// twist), fitted between its neighbors: its root chord is the tip chord of the section before it and its tip chord
+// the root chord of the one after it, so neither changes.  Beyond the tip, its taper carries on.  (OpenVSP pasted the
+// copy, or a default section, and made the neighbors' chords follow it, changing the taper and secondary sweep of the
+// section before it.)
 void WingGeom::InitInsertedXSec( int index )
 {
-    m_XSecSurf.PasteXSec( index );
+    WingSect* prev_ws = GetWingSect( index - 1 );
+    Vehicle* veh = VehicleMgr.GetVehicle();
+    XSec* saved = veh ? veh->GetSavedXSec() : nullptr;
+
+    if ( saved && saved->GetType() == XSEC_WING )
+    {
+        m_XSecSurf.PasteXSec( index );
+    }
+    else
+    {
+        WingSect* new_ws = GetWingSect( index );
+        if ( new_ws && prev_ws )
+        {
+            new_ws->CopyFrom( prev_ws );
+            if ( m_RelativeDihedralFlag() )
+            {
+                new_ws->m_Dihedral = 0.0;
+            }
+            if ( m_RelativeTwistFlag() )
+            {
+                new_ws->m_Twist = 0.0;
+            }
+        }
+    }
+
+    // Pasting replaces the section: it is looked up again
+    WingSect* ins_ws = GetWingSect( index );
+    WingSect* next_ws = GetWingSect( index + 1 );
+    if ( ins_ws && prev_ws )
+    {
+        double rc = prev_ws->m_TipChord();
+        double tc = next_ws ? next_ws->m_RootChord() : rc * ins_ws->m_Taper();
+        ins_ws->ForceSpanRcTc( ins_ws->m_Span(), rc, tc );
+    }
 }
 
 //==== The Section At Index Keeps Its Chords, And Its Neighbors Follow ====//

@@ -86,6 +86,7 @@ function openModel(p) {
   if (!app.isReady()) return void early.push(p)
   const state = windows.get(current)
   if (state?.blank && !state.claimed && !state.closing) {
+    remember({ folder: path.dirname(p) })
     state.claimed = true
     if (state.ready) current.webContents.send('desktop:open', [p])
     else state.paths.push(p)
@@ -164,7 +165,7 @@ async function serve(req) {
 
 // ------------------------------------------------------------------ windows
 const stateFile = () => path.join(app.getPath('userData'), 'window.json')
-/** Size and place of the last window, the site it showed, and the folder files were last picked in. */
+/** Size and place of the last window, the site it showed, and the folder files were last opened or saved in (every file chooser starts there). */
 let saved = null
 function remembered() {
   try {
@@ -208,6 +209,8 @@ function createWindow(paths = []) {
   })
   const state = { ready: false, paths: [...paths], blank: !paths.length, claimed: false, unsaved: false, closing: false }
   windows.set(win, state)
+  // A model opened from the computer is where the next file chooser starts, as one picked in a chooser is
+  if (paths.length) remember({ folder: path.dirname(paths.at(-1)) })
   current = win
   if (last.maximized && !near) win.maximize()
   if (testing) win.showInactive()
@@ -303,7 +306,7 @@ on('state', (win, { blank, unsaved }) => {
   if (!blank) state.claimed = false
 })
 
-/** File choosers. `near`: a file name, or a path to start in. */
+/** File choosers, starting in the folder used last. `near`: a file name to suggest (or a path to start at). */
 handle('pick', async (win, what, { near = '', exts = [] } = {}) => {
   const filters = exts.length ? [{ name: `${exts.map((e) => e.toUpperCase()).join(', ')} files`, extensions: exts }, { name: 'All files', extensions: ['*'] }] : []
   const folder = remembered().folder ?? app.getPath('documents')

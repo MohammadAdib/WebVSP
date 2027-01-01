@@ -4819,34 +4819,61 @@ string Vehicle::WriteSTLFile( const string & file_name, int write_set, int subsF
         return mesh_id;
     }
 
-    if ( !ExistMesh( write_set ) )
+    // The set's Meshes (a CompGeom, an imported STL) are written as they are, and its other components as a Mesh made
+    // of them, so none is left out.  (OpenVSP wrote the Meshes alone whenever the set had one: a model with an
+    // imported mesh exported only that mesh.)
+    vector< Geom* > meshes;
+    bool others = false;
+    for ( Geom* g : geom_vec )
     {
-        mesh_id = AddMeshGeom( write_set );
-        if ( mesh_id.compare( "NONE" ) != 0 )
+        if ( !g || !g->GetSetFlag( write_set ) )
         {
-            Geom* gPtr = FindGeom( mesh_id );
+            continue;
+        }
+        if ( Geom::CastTo< TMeshRole >( g ) )
+        {
+            meshes.push_back( g );
+        }
+        else if ( g->GetNumTotalSurfs() > 0 || Geom::CastTo< HumanVertRole >( g ) )
+        {
+            others = true;
+        }
+    }
+
+    if ( others || meshes.empty() )
+    {
+        // AddMeshGeom takes the whole set, Meshes too: they are out of it meanwhile, being written on their own
+        for ( Geom* m : meshes )
+        {
+            m->SetSetFlag( write_set, false );
+        }
+        string new_id = AddMeshGeom( write_set );
+        for ( Geom* m : meshes )
+        {
+            m->SetSetFlag( write_set, true );
+        }
+
+        if ( new_id.compare( "NONE" ) != 0 )
+        {
+            Geom* gPtr = FindGeom( new_id );
             if ( gPtr )
             {
                 MeshGeom* mg = dynamic_cast<MeshGeom*>( gPtr );
                 SubTagTris( subsFlag, mg->m_TMeshVec );
-                geom_vec.push_back( gPtr );
+                meshes.push_back( gPtr );
                 gPtr->Update();
             }
-            HideAllExcept( mesh_id );
+            HideAllExcept( new_id );
         }
     }
 
     // Open File
     FILE* fid = fopen( file_name.c_str(), "w" );
     fprintf( fid, "solid\n" );
-    for ( int i = 0 ; i < ( int )geom_vec.size() ; i++ )
+    for ( Geom* m : meshes )
     {
-        if ( geom_vec[i]->GetSetFlag( write_set ) && Geom::CastTo< TMeshRole >( geom_vec[i] ) )
-        {
-            mesh_id = geom_vec[i]->GetID(); // Set ID in case mesh already existed
-
-            geom_vec[i]->WriteStl( fid );
-        }
+        mesh_id = m->GetID(); // The Mesh made, written last, or the last one that already existed
+        m->WriteStl( fid );
     }
 
     fprintf( fid, "endsolid\n" );

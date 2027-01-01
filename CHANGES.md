@@ -23,7 +23,9 @@ OpenVSP's own history is in [CHANGELOG.md](CHANGELOG.md).
   served from the app (cross-origin isolated by its own headers), so it works offline.
 - The top bar is the window's title bar, with the system's window buttons on it.
 - Files by their paths: the computer's own file choosers, and File > Save, Open Recent and VSPAERO's results
-  (saved next to the model, without asking for its folder) without the browser's permission prompts.
+  (saved next to the model, without asking for its folder) without the browser's permission prompts. Every
+  file chooser starts in the folder used last, opening or saving (or where a model opened from the computer is),
+  remembered between launches.
 - `.vsp3` files open in it from the computer, each model in a window of its own (one with nothing in it yet takes
   the next); closing a window with unsaved changes asks first.
 - File Explorer previews of `.vsp3` files (Windows): `vspthumb` (OpenVSP compiled to WebAssembly, built with the
@@ -75,6 +77,10 @@ OpenVSP's own history is in [CHANGELOG.md](CHANGELOG.md).
   into a Mesh component, leaves it in the model and hides everything else (and the next export
   writes that Mesh again); here the Mesh goes once the file is written, and every geom is
   shown or hidden, and selected, as before.
+- STL export writes every component of the set. OpenVSP wrote the set's Mesh components alone
+  whenever it had one, so a model with an imported mesh (landing gear from an STL, say) exported
+  only that mesh. Now the Meshes are written as they are and the other components as a Mesh
+  made of them, once each (`Vehicle::WriteSTLFile`; the API's `ExportFile` too).
 - The STL Options have a Resolution section (as in TitanVSP): with Modify Resolution ticked, the
   STL is written at its own Tess U (geoms without sections, like pods), Section Tess U (every
   section of wings, fuselages and stacks), Tess W and Cap Tess instead of each geom's, and each
@@ -189,6 +195,12 @@ OpenVSP's own history is in [CHANGELOG.md](CHANGELOG.md).
   blending. It exports closed and watertight and scales with the model. From the API and
   scripts: `AddGeom( "CYLINDER" )`. Models with cylinders open in TitanVSP and back; desktop
   OpenVSP doesn't know the component.
+- Wing > Sect > Insert adds a section without changing the ones already there. OpenVSP pasted the
+  copied section (or, with nothing copied, one of span 1 and chords 1) and made its neighbors'
+  chords follow it, changing the taper and Sec SW of the section before it. Now the new section
+  is the copy, or a copy of the current section, fitted between its neighbors: its root chord
+  is the current section's tip chord and its tip chord the next section's root chord (beyond
+  the tip, its taper carries on). The API's `InsertXSec` on a wing does the same.
 
 ## VSPAERO
 
