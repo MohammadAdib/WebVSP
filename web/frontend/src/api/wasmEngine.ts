@@ -15,7 +15,7 @@
 import type { SocketMessage } from './client'
 import type { MDialog } from '../mirror/types'
 import { useViewer } from '../viewer/store'
-import { beside, desktop, diskFile, diskPath, folderOf, pickPaths } from './desktop'
+import { desktop, diskFile, diskPath, pickPaths } from './desktop'
 import { fileNote } from './fileNote'
 import { addRecent, updateRecent } from './recentFiles'
 import { offerResults } from './solverResults'
@@ -317,9 +317,8 @@ async function answerFileDialog(vsp: VspModule, d: MDialog) {
     let handle: FileSystemFileHandle | null = null
     let name = suggested
     if (desktop) {
-      // Starting in the model's folder, if it has one.
-      const model = modelDiskPath()
-      const [path] = await pickPaths('save', { near: model ? beside(model, suggested) : suggested, exts }).catch(() => [])
+      // In the folder used last, opening or saving (the app remembers it)
+      const [path] = await pickPaths('save', { near: suggested, exts }).catch(() => [])
       if (!path) return answer('')
       handle = diskFile(path)
       name = handle.name
@@ -347,11 +346,6 @@ interface Picked {
   arrayBuffer: () => Promise<ArrayBuffer>
 }
 
-/** The model's file on the computer (desktop app), if it has one. */
-function modelDiskPath() {
-  return diskPath(linked.get(modelPath)?.handle)
-}
-
 function pickFiles(exts: string[], types: unknown): Promise<Picked[]> {
   const picked = (file: File, handle: FileSystemFileHandle | null): Picked => ({
     file,
@@ -360,8 +354,8 @@ function pickFiles(exts: string[], types: unknown): Promise<Picked[]> {
     arrayBuffer: () => file.arrayBuffer(),
   })
   if (desktop) {
-    const model = modelDiskPath()
-    return pickPaths('open', { near: model ? folderOf(model) : '', exts })
+    // In the folder used last, opening or saving (the app remembers it)
+    return pickPaths('open', { exts })
       .then((paths) => Promise.all(paths.map(async (p) => {
         const handle = diskFile(p)
         return picked(await handle.getFile(), handle)

@@ -186,6 +186,8 @@ public:
     virtual void CopyWingSect( int index );
     virtual void PasteWingSect( int index );
     virtual void InsertWingSect( int index );
+    // A section just inserted at index: the copy, or the section before it, fitted between its neighbors
+    void InitInsertedWingSect( int index );
 
     virtual void CopyAirfoil( int index );
     virtual void PasteAirfoil( int index );

@@ -70,6 +70,10 @@ Everything WebVSP changes or adds on top of **OpenVSP 3.43.3** (commit `2dd44120
   into a Mesh component, leaves it in the model and hides everything else (and the next export
   writes that Mesh again); here the Mesh goes once the file is written, and every geom is
   shown or hidden, and selected, as before.
+- STL export writes every component of the set. OpenVSP wrote the set's Mesh components alone
+  whenever it had one, so a model with an imported mesh (landing gear from an STL, say) exported
+  only that mesh. Now the Meshes are written as they are and the other components as a Mesh
+  made of them, once each (`Vehicle::WriteSTLFile`; the API's `ExportFile` too).
 - The STL Options have a Resolution section (as in TitanVSP): with Modify Resolution ticked, the
   STL is written at its own Tess U (geoms without sections, like pods), Section Tess U (every
   section of wings, fuselages and stacks), Tess W and Cap Tess instead of each geom's, and each
@@ -183,6 +187,12 @@ Everything WebVSP changes or adds on top of **OpenVSP 3.43.3** (commit `2dd44120
   blending. It exports closed and watertight and scales with the model. From the API and
   scripts: `AddGeom( "CYLINDER" )`. Models with cylinders open in TitanVSP and back; desktop
   OpenVSP doesn't know the component.
+- Wing > Sect > Insert adds a section without changing the ones already there. OpenVSP pasted the
+  copied section (or left a default one) and made its neighbors' chords follow it, changing the
+  taper and Sec SW of the section before it. Now the new section is the copy, or a copy of the
+  current section, fitted between its neighbors: its root chord is the current section's tip
+  chord and its tip chord the next section's root chord (beyond the tip, its taper carries on).
+  The API's `InsertXSec` on a wing does the same.
 
 ## VSPAERO
 

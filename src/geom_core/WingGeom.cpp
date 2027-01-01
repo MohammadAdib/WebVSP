@@ -1578,8 +1578,10 @@ void WingGeom::InsertXSec( int index, int type )
     if ( index > 0 && index < m_XSecSurf.NumXSec() )
     {
         string ins_id = m_XSecSurf.InsertXSec(type, index);
+        // The new section may be past the old last one
+        m_ActiveWingSection.SetUpperLimit( m_XSecSurf.NumXSec() - 1 );
         m_ActiveWingSection = index + 1;
-        PasteWingSect( m_ActiveWingSection() );
+        InitInsertedWingSect( index + 1 );
     }
 }
 
@@ -1688,9 +1690,59 @@ void WingGeom::InsertWingSect( int index  )
         int type = xs->GetXSecCurve()->GetType();
 
         string ins_id = m_XSecSurf.InsertXSec(type, index);
+        // The new section may be past the old last one
+        m_ActiveWingSection.SetUpperLimit( m_XSecSurf.NumXSec() - 1 );
         m_ActiveWingSection = index + 1;
-        PasteWingSect( m_ActiveWingSection() );
+        InitInsertedWingSect( index + 1 );
     }
+}
+
+//==== A New Section Continues The Wing: The Sections Already There Keep Their Shape ====//
+// It is the copied section, or with none the section before it (continuing it: no further relative dihedral or
+// twist), fitted between its neighbors: its root chord is the tip chord of the section before it and its tip chord
+// the root chord of the one after it, so neither changes.  Beyond the tip, its taper carries on.  (OpenVSP pasted the
+// copy, or left a default section, and made the neighbors' chords follow it, changing the taper and secondary sweep
+// of the section before it.)
+void WingGeom::InitInsertedWingSect( int index )
+{
+    WingSect* prev_ws = GetWingSect( index - 1 );
+
+    // Pasting replaces the section; with nothing copied, it is still the one inserted
+    XSec* inserted = m_XSecSurf.FindXSec( index );
+    m_XSecSurf.PasteXSec( index );
+    if ( m_XSecSurf.FindXSec( index ) == inserted )
+    {
+        WingSect* new_ws = GetWingSect( index );
+        if ( new_ws && prev_ws )
+        {
+            new_ws->CopyFrom( prev_ws );
+            if ( m_RelativeDihedralFlag() )
+            {
+                new_ws->m_Dihedral = 0.0;
+            }
+            if ( m_RelativeTwistFlag() )
+            {
+                new_ws->m_Twist = 0.0;
+            }
+        }
+    }
+
+    WingSect* ins_ws = GetWingSect( index );
+    WingSect* next_ws = GetWingSect( index + 1 );
+    if ( ins_ws && prev_ws )
+    {
+        double rc = prev_ws->m_TipChord();
+        double tc = next_ws ? next_ws->m_RootChord() : rc * ins_ws->m_Taper();
+        ins_ws->ForceSpanRcTc( ins_ws->m_Span(), rc, tc );
+    }
+
+    XSec* xs = m_XSecSurf.FindXSec( index );
+    if ( xs )
+    {
+        xs->SetLateUpdateFlag( true );
+    }
+    m_SurfDirty = true;
+    Update();
 }
 
 //==== Update Wing And Cross Section Placement ====//
